@@ -183,6 +183,7 @@ export function createInitialDatabase() {
     kode: 'TRX-001',
     tanggal: hoursAgo(3),
     namaPelanggan: 'Pelanggan Demo A',
+    noHp: '0812-3400-0101',
     catatan: 'Sambal level sedang',
     items: [
       { id: 1, nama: 'Ayam Geprek + Nasi', harga: 20000, qty: 2, subtotal: 40000 },
@@ -193,6 +194,7 @@ export function createInitialDatabase() {
     kembalian: 48000,
     statusDapur: 'selesai',
     statusBayar: 'lunas',
+    metodeBayar: 'tunai',
     stokDipotong: true,
   };
 
@@ -201,6 +203,7 @@ export function createInitialDatabase() {
     kode: 'TRX-002',
     tanggal: hoursAgo(1.5),
     namaPelanggan: 'Pelanggan Demo B',
+    noHp: '0812-3400-0202',
     catatan: 'Tanpa timun, sambal pisah',
     items: [
       { id: 5, nama: 'Prekju Mozarrella + Nasi', harga: 30000, qty: 1, subtotal: 30000 },
@@ -211,6 +214,7 @@ export function createInitialDatabase() {
     kembalian: 0,
     statusDapur: 'selesai',
     statusBayar: 'kasbon',
+    metodeBayar: 'kasbon',
     stokDipotong: true,
   };
 
@@ -219,6 +223,7 @@ export function createInitialDatabase() {
     kode: 'TRX-003',
     tanggal: hoursAgo(0.3),
     namaPelanggan: 'Pelanggan Demo C',
+    noHp: '0812-3400-0303',
     catatan: 'Ayam goreng kering, es teh manis',
     items: [
       { id: 10, nama: 'Ayam Penyet Besar + Teh', harga: 29000, qty: 1, subtotal: 29000 },
@@ -229,22 +234,28 @@ export function createInitialDatabase() {
     kembalian: 0,
     statusDapur: 'dimasak',
     statusBayar: 'belum_bayar',
+    metodeBayar: 'belum_bayar',
     stokDipotong: true,
   };
 
   return {
     meta: {
       namaKedai: 'Kedai Ndrojos',
-      versi: '2.0.0',
+      versi: '2.1.0',
       lastStrukNo: 3,
     },
-    menu: JSON.parse(JSON.stringify(MENU_SEED)),
+    menu: MENU_SEED.map((m) => ({
+      ...m,
+      jenis: m.kategori === 'Minuman' ? 'Minuman' : 'Makanan',
+      foto: m.foto || '',
+      stokBahan: [...(m.stokBahan || [])],
+    })),
     stok: JSON.parse(JSON.stringify(STOK_SEED)),
     pemasok: JSON.parse(JSON.stringify(PEMASOK_SEED)),
     pelanggan: [
-      { id: 1, nama: 'Pelanggan Demo A', catatan: 'Suka sambal sedang' },
-      { id: 2, nama: 'Pelanggan Demo B', catatan: 'Pelanggan tetap sekitar kedai' },
-      { id: 3, nama: 'Pelanggan Demo C', catatan: 'Sering pesan paket penyet' },
+      { id: 1, nama: 'Pelanggan Demo A', noHp: '0812-3400-0101', catatan: 'Suka sambal sedang' },
+      { id: 2, nama: 'Pelanggan Demo B', noHp: '0812-3400-0202', catatan: 'Pelanggan tetap sekitar kedai' },
+      { id: 3, nama: 'Pelanggan Demo C', noHp: '0812-3400-0303', catatan: 'Sering pesan paket penyet' },
     ],
     transaksi: [trx3, trx2, trx1],
     utang: [
@@ -253,6 +264,8 @@ export function createInitialDatabase() {
         trxId: 2,
         kodeTrx: 'TRX-002',
         pelanggan: 'Pelanggan Demo B',
+        noHp: '0812-3400-0202',
+        rincianBarang: 'Prekju Mozarrella + Nasi (1x), Nutrisari (Panas / Dingin) (1x)',
         jumlah: 36000,
         dibayar: 0,
         sisa: 36000,

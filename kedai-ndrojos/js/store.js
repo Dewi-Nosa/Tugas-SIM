@@ -97,6 +97,38 @@ class KedaiStore {
         this.data[key] = template[key];
       }
     }
+
+    // Normalisasi struktur baru untuk data lama di localStorage
+    this.data.menu = (this.data.menu || []).map((m) => ({
+      ...m,
+      jenis: m.jenis || (m.kategori === 'Minuman' ? 'Minuman' : 'Makanan'),
+      foto: m.foto || '',
+      stokBahan: Array.isArray(m.stokBahan) ? m.stokBahan : [],
+    }));
+    this.data.pelanggan = (this.data.pelanggan || []).map((p) => ({
+      ...p,
+      noHp: p.noHp || '',
+    }));
+    this.data.transaksi = (this.data.transaksi || []).map((t) => ({
+      ...t,
+      noHp: t.noHp || '',
+      metodeBayar: t.metodeBayar || (t.statusBayar === 'lunas' ? 'tunai' : t.statusBayar),
+    }));
+    this.data.utang = (this.data.utang || []).map((u) => {
+      const linkedTrx = u.trxId ? this.data.transaksi.find((t) => t.id === u.trxId) : null;
+      const linkedPel = this.data.pelanggan.find(
+        (p) => p.nama.toLowerCase() === (u.pelanggan || '').toLowerCase()
+      );
+      const rincian = u.rincianBarang || (linkedTrx
+        ? linkedTrx.items.map((it) => `${it.nama} (${it.qty}x)`).join(', ')
+        : (u.catatan || '-'));
+      return {
+        ...u,
+        noHp: u.noHp || linkedTrx?.noHp || linkedPel?.noHp || '',
+        rincianBarang: rincian,
+      };
+    });
+
     return this.data;
   }
 
@@ -229,14 +261,143 @@ class KedaiStore {
     };
   }
 
+  getTopMenus(limit = 5, periode = 'semua') {
+    const trxList = this.data.transaksi.filter((t) => isInPeriod(t.tanggal, periode));
+    const stats = new Map();
+    for (const t of trxList) {
+      for (const it of t.items || []) {
+        const menuDef = this.data.menu.find((m) => m.id === it.id || m.nama === it.nama);
+        const prev = stats.get(it.nama) || {
+          id: it.id,
+          nama: it.nama,
+          qty: 0,
+          omzet: 0,
+          emoji: menuDef?.emoji || '🍽️',
+          foto: menuDef?.foto || '',
+          jenis: menuDef?.jenis || 'Makanan',
+        };
+        prev.qty += Number(it.qty) || 0;
+        prev.omzet += Number(it.subtotal) || 0;
+        stats.set(it.nama, prev);
+      }
+    }
+    return Array.from(stats.values())
+      .sort((a, b) => (b.qty - a.qty) || (b.omzet - a.omzet))
+      .slice(0, limit);
+  }
+
+  getArusKasHarian(numDays = 7) {
+    const now = new Date();
+    const result = [];
+    for (let i = numDays - 1; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = d.toDateString();
+      const pemasukan = this.data.arusKas
+        .filter((a) => a.tipe === 'pemasukan' && new Date(a.tanggal).toDateString() === key)
+        .reduce((s, a) => s + a.jumlah, 0);
+      const pengeluaran = this.data.arusKas
+        .filter((a) => a.tipe === 'pengeluaran' && new Date(a.tanggal).toDateString() === key)
+        .reduce((s, a) => s + a.jumlah, 0);
+      result.push({
+        label: d.toLocaleDateString('id-ID', { weekday: 'short' }),
+        tanggal: d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
+        pemasukan,
+        pengeluaran,
+      });
+    }
+    return result;
+  }
+
+  getStatistikUtang() {
+    const belumLunasList = this.data.utang.filter((u) => !u.lunas);
+    const totalBelumLunas = belumLunasList.reduce((sum, u) => sum + (Number(u.sisa) || 0), 0);
+    const pelangganBelumLunasSet = new Set(
+      belumLunasList.map((u) => (u.pelanggan || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const totalBerhasilDitagih = this.data.utang.reduce((sum, u) => sum + (Number(u.dibayar) || 0), 0);
+    return {
+      totalBelumLunas,
+      jumlahPelangganBelumLunas: pelangganBelumLunasSet.size,
+      jumlahCatatanBelumLunas: belumLunasList.length,
+      totalBerhasilDitagih,
+    };
+  }
+
+  // ── Commands: Katalog Menu (Kasir) ──────────────────────────────────────────
+
+  tambahMenu({ nama, harga, kategori = 'Makanan', emoji = '🍽️', foto = '', stokBahan = [] }) {
+    const namaClean = (nama || '').trim();
+    if (!namaClean) throw new Error('Nama menu wajib diisi.');
+    const hargaNum = Math.round(Number(harga) || 0);
+    if (hargaNum <= 0) throw new Error('Harga menu harus lebih dari Rp0.');
+    const jenis = kategori === 'Minuman' ? 'Minuman' : 'Makanan';
+
+    const item = {
+      id: nextId(this.data.menu),
+      nama: namaClean,
+      harga: hargaNum,
+      emoji: (emoji || (jenis === 'Minuman' ? '🥤' : '🍽️')).trim(),
+      kategori: jenis,
+      jenis,
+      foto: (foto || '').trim(),
+      stokBahan: Array.isArray(stokBahan) ? stokBahan : [],
+    };
+    this.data.menu.unshift(item);
+    this.save();
+    return item;
+  }
+
+  updateMenu(menuId, { nama, harga, kategori, emoji, foto, stokBahan }) {
+    const m = this.data.menu.find((x) => x.id === Number(menuId));
+    if (!m) throw new Error('Menu tidak ditemukan.');
+    const namaClean = (nama || '').trim();
+    if (!namaClean) throw new Error('Nama menu wajib diisi.');
+    const hargaNum = Math.round(Number(harga) || 0);
+    if (hargaNum <= 0) throw new Error('Harga menu harus lebih dari Rp0.');
+
+    m.nama = namaClean;
+    m.harga = hargaNum;
+    if (kategori) {
+      m.jenis = kategori === 'Minuman' ? 'Minuman' : 'Makanan';
+      if (m.kategori === 'Minuman' || m.jenis === 'Minuman') {
+        m.kategori = m.jenis;
+      } else if (kategori === 'Makanan' && m.kategori === 'Minuman') {
+        m.kategori = 'Makanan';
+      }
+    }
+    if (emoji !== undefined) m.emoji = (emoji || '🍽️').trim();
+    if (foto !== undefined) m.foto = (foto || '').trim();
+    if (Array.isArray(stokBahan)) m.stokBahan = stokBahan;
+
+    this.save();
+    return m;
+  }
+
+  hapusMenu(menuId) {
+    const idx = this.data.menu.findIndex((x) => x.id === Number(menuId));
+    if (idx < 0) throw new Error('Menu tidak ditemukan.');
+    const [removed] = this.data.menu.splice(idx, 1);
+    this.save();
+    return removed;
+  }
+
   // ── Commands: Kasir & Dapur (FR-01 & CRM) ───────────────────────────────────
 
-  buatPesanan({ items, namaPelanggan = 'Pelanggan Umum', catatan = '', modeBayar = 'lunas', uangDiterima = 0 }) {
+  buatPesanan({
+    items,
+    namaPelanggan = 'Pelanggan Umum',
+    noHp = '',
+    catatan = '',
+    modeBayar = 'lunas',
+    metodeBayar = 'tunai',
+    uangDiterima = 0,
+  }) {
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error('Keranjang pesanan masih kosong.');
     }
 
     const pelangganBersih = (namaPelanggan || '').trim() || 'Pelanggan Umum';
+    const noHpBersih = (noHp || '').trim();
     if (modeBayar === 'kasbon' && pelangganBersih.toLowerCase() === 'pelanggan umum') {
       throw new Error('Masukkan nama pelanggan untuk mencatat kasbon/utang.');
     }
@@ -267,21 +428,27 @@ class KedaiStore {
     const tanggal = new Date().toISOString();
 
     let statusBayar = 'belum_bayar';
+    let metodeFinal = 'belum_bayar';
     let bayar = 0;
     let kembalian = 0;
     if (modeBayar === 'lunas') {
       statusBayar = 'lunas';
+      metodeFinal = ['tunai', 'qris', 'transfer'].includes(metodeBayar) ? metodeBayar : 'tunai';
       bayar = bayarNum;
       kembalian = bayarNum - total;
     } else if (modeBayar === 'kasbon') {
       statusBayar = 'kasbon';
+      metodeFinal = 'kasbon';
     }
+
+    const rincianBarang = normalizedItems.map((it) => `${it.nama} (${it.qty}x)`).join(', ');
 
     const trx = {
       id,
       kode,
       tanggal,
       namaPelanggan: pelangganBersih,
+      noHp: noHpBersih,
       catatan: (catatan || '').trim(),
       items: normalizedItems,
       total,
@@ -289,27 +456,37 @@ class KedaiStore {
       kembalian,
       statusDapur: 'antrean',
       statusBayar,
+      metodeBayar: metodeFinal,
       stokDipotong: true,
     };
 
     this.data.transaksi.unshift(trx);
 
-    // Daftarkan pelanggan baru ke CRM jika bukan Pelanggan Umum
+    // Daftarkan pelanggan baru / perbarui noHp ke CRM jika bukan Pelanggan Umum
     if (pelangganBersih.toLowerCase() !== 'pelanggan umum') {
-      const exists = this.data.pelanggan.some(
+      const existingPel = this.data.pelanggan.find(
         (p) => p.nama.toLowerCase() === pelangganBersih.toLowerCase()
       );
-      if (!exists) {
+      if (!existingPel) {
         this.data.pelanggan.push({
           id: nextId(this.data.pelanggan),
           nama: pelangganBersih,
+          noHp: noHpBersih,
           catatan: 'Ditambahkan otomatis dari transaksi',
         });
+      } else if (noHpBersih && !existingPel.noHp) {
+        existingPel.noHp = noHpBersih;
       }
     }
 
     // Kurangi stok bahan baku berdasarkan resep/bahan menu & catat mutasi
     this._potongStokPesanan(trx);
+
+    const metodeLabel = metodeFinal === 'qris'
+      ? 'QRIS'
+      : metodeFinal === 'transfer'
+        ? 'Transfer Bank'
+        : 'Tunai';
 
     // Integrasi Keuangan / Utang
     if (statusBayar === 'lunas') {
@@ -318,25 +495,45 @@ class KedaiStore {
         tanggal,
         tipe: 'pemasukan',
         kategori: 'Penjualan Kasir',
-        deskripsi: `Penjualan ${kode} (${pelangganBersih})`,
+        deskripsi: `Penjualan ${kode} (${pelangganBersih} · ${metodeLabel})`,
         jumlah: total,
         refId: kode,
       });
     } else if (statusBayar === 'kasbon') {
+      const dp = Math.min(total, Math.max(0, Math.round(bayarNum)));
+      const sisa = total - dp;
+      const lunas = sisa <= 0;
+      if (lunas) {
+        trx.statusBayar = 'lunas';
+        trx.bayar = dp;
+      }
       this.data.utang.unshift({
         id: nextId(this.data.utang),
         trxId: trx.id,
         kodeTrx: kode,
         pelanggan: pelangganBersih,
+        noHp: noHpBersih,
+        rincianBarang,
         jumlah: total,
-        dibayar: 0,
-        sisa: total,
+        dibayar: dp,
+        sisa,
         tanggal,
         catatan: trx.catatan || `Kasbon pesanan ${kode}`,
-        lunas: false,
-        tanggalLunas: null,
-        riwayatBayar: [],
+        lunas,
+        tanggalLunas: lunas ? tanggal : null,
+        riwayatBayar: dp > 0 ? [{ tanggal, jumlah: dp }] : [],
       });
+      if (dp > 0) {
+        this.data.arusKas.unshift({
+          id: nextId(this.data.arusKas),
+          tanggal,
+          tipe: 'pemasukan',
+          kategori: 'Pelunasan Kasbon',
+          deskripsi: `DP Kasbon ${pelangganBersih} (${kode})`,
+          jumlah: dp,
+          refId: kode,
+        });
+      }
     }
 
     this.save();
@@ -377,12 +574,14 @@ class KedaiStore {
     }
   }
 
-  prosesPembayaran(trxId, uangDiterima, modeBayar = 'lunas', namaKasbon = '') {
+  prosesPembayaran(trxId, uangDiterima, modeBayar = 'lunas', namaKasbon = '', metodeBayar = 'tunai', noHp = '') {
     const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
     if (!trx) throw new Error('Transaksi tidak ditemukan.');
     if (trx.statusBayar === 'lunas') throw new Error('Transaksi ini sudah lunas.');
 
     const tanggal = new Date().toISOString();
+    const rincianBarang = (trx.items || []).map((it) => `${it.nama} (${it.qty}x)`).join(', ');
+    const noHpBersih = (noHp || trx.noHp || '').trim();
 
     if (modeBayar === 'kasbon') {
       const nama = (namaKasbon || trx.namaPelanggan || '').trim();
@@ -390,12 +589,16 @@ class KedaiStore {
         throw new Error('Nama pelanggan wajib diisi untuk mencatat kasbon.');
       }
       trx.namaPelanggan = nama;
+      trx.noHp = noHpBersih;
       trx.statusBayar = 'kasbon';
+      trx.metodeBayar = 'kasbon';
       this.data.utang.unshift({
         id: nextId(this.data.utang),
         trxId: trx.id,
         kodeTrx: trx.kode,
         pelanggan: nama,
+        noHp: noHpBersih,
+        rincianBarang,
         jumlah: trx.total,
         dibayar: 0,
         sisa: trx.total,
@@ -414,7 +617,15 @@ class KedaiStore {
       throw new Error(`Uang dibayar (${formatRp(bayarNum)}) kurang dari total (${formatRp(trx.total)}).`);
     }
 
+    const metodeFinal = ['tunai', 'qris', 'transfer'].includes(metodeBayar) ? metodeBayar : 'tunai';
+    const metodeLabel = metodeFinal === 'qris'
+      ? 'QRIS'
+      : metodeFinal === 'transfer'
+        ? 'Transfer Bank'
+        : 'Tunai';
+
     trx.statusBayar = 'lunas';
+    trx.metodeBayar = metodeFinal;
     trx.bayar = bayarNum;
     trx.kembalian = bayarNum - trx.total;
     if (trx.statusDapur === 'siap') {
@@ -426,7 +637,7 @@ class KedaiStore {
       tanggal,
       tipe: 'pemasukan',
       kategori: 'Penjualan Kasir',
-      deskripsi: `Pembayaran ${trx.kode} (${trx.namaPelanggan})`,
+      deskripsi: `Pembayaran ${trx.kode} (${trx.namaPelanggan} · ${metodeLabel})`,
       jumlah: trx.total,
       refId: trx.kode,
     });
@@ -668,7 +879,56 @@ class KedaiStore {
     return po;
   }
 
-  // ── Commands: Keuangan, Kasbon & Kerugian (FR-06 & CRM) ─────────────────────
+  // ── Commands: Keuangan, Utang Pelanggan & Kerugian (FR-06 & CRM) ────────────
+
+  catatKasbonManual({ namaPelanggan, noHp = '', tanggal = '', rincianBarang = '', nominal = 0, catatan = '' }) {
+    const nama = (namaPelanggan || '').trim();
+    const hp = (noHp || '').trim();
+    const rincian = (rincianBarang || '').trim();
+    const jumlah = Math.round(Number(nominal) || 0);
+
+    if (!nama) throw new Error('Nama pelanggan wajib diisi.');
+    if (!rincian) throw new Error('Rincian barang yang dikasbon wajib diisi.');
+    if (jumlah <= 0) throw new Error('Nominal kasbon harus lebih dari Rp0.');
+
+    const tglIso = tanggal ? new Date(tanggal).toISOString() : new Date().toISOString();
+    const id = nextId(this.data.utang);
+    const kodeTrx = padCode('KBN', id);
+
+    const existingPel = this.data.pelanggan.find(
+      (p) => p.nama.toLowerCase() === nama.toLowerCase()
+    );
+    if (!existingPel) {
+      this.data.pelanggan.push({
+        id: nextId(this.data.pelanggan),
+        nama,
+        noHp: hp,
+        catatan: 'Ditambahkan dari catatan Utang Pelanggan',
+      });
+    } else if (hp) {
+      existingPel.noHp = hp;
+    }
+
+    const record = {
+      id,
+      trxId: null,
+      kodeTrx,
+      pelanggan: nama,
+      noHp: hp,
+      rincianBarang: rincian,
+      jumlah,
+      dibayar: 0,
+      sisa: jumlah,
+      tanggal: tglIso,
+      catatan: (catatan || '').trim(),
+      lunas: false,
+      tanggalLunas: null,
+      riwayatBayar: [],
+    };
+    this.data.utang.unshift(record);
+    this.save();
+    return record;
+  }
 
   bayarUtang(utangId, nominalBayar) {
     const u = this.data.utang.find((x) => x.id === Number(utangId));
