@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIM Kedai Ndrojos — Sistem Operasional Terintegrasi</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar Navigasi (Desktop) & Drawer (Mobile) -->
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi Utama">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🍳</div>
+        <div>
+          <div class="brand-title">Kedai Ndrojos</div>
+          <div class="brand-sub">SIM Terintegrasi · Est. 2020</div>
+        </div>
+        <button class="icon-btn mobile-only" id="btn-close-sidebar" aria-label="Tutup Menu">✕</button>
+      </div>
+
+      <nav class="nav-list" id="nav-list">
+        <button class="nav-item active" data-view="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="kasir">
+          <span class="nav-icon">🧾</span>
+          <span>Kasir &amp; Pesanan</span>
+          <span class="nav-badge hidden" id="badge-belum-bayar">0</span>
+        </button>
+        <button class="nav-item" data-view="dapur">
+          <span class="nav-icon">🔥</span>
+          <span>Antrean Dapur</span>
+          <span class="nav-badge warn hidden" id="badge-dapur">0</span>
+        </button>
+        <button class="nav-item" data-view="stok">
+          <span class="nav-icon">📦</span>
+          <span>Stok &amp; Opname</span>
+          <span class="nav-badge danger hidden" id="badge-stok">0</span>
+        </button>
+        <button class="nav-item" data-view="scm">
+          <span class="nav-icon">🚚</span>
+          <span>Pemasok &amp; Kulakan</span>
+        </button>
+        <button class="nav-item" data-view="keuangan">
+          <span class="nav-icon">💰</span>
+          <span>Keuangan &amp; Kasbon</span>
+          <span class="nav-badge warn hidden" id="badge-utang">0</span>
+        </button>
+        <button class="nav-item" data-view="laporan">
+          <span class="nav-icon">📈</span>
+          <span>Laporan</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="dummy-pill">🧪 Mode Data Dummy (Simulasi)</div>
+        <button class="btn btn-outline btn-sm btn-full" id="btn-reset-data">
+          ↺ Reset Data Dummy
+        </button>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop hidden" id="sidebar-backdrop"></div>
+
+    <!-- Konten Utama -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="btn-open-sidebar" aria-label="Buka Menu">☰</button>
+          <div>
+            <h1 class="page-title" id="page-title">Dashboard Operasional</h1>
+            <p class="page-subtitle" id="page-subtitle">Ringkasan ERP, SCM, dan CRM Kedai Ndrojos dalam satu sumber data</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button class="alert-chip hidden" id="topbar-stok-alert" title="Lihat bahan menipis">
+            ⚠️ <span id="topbar-stok-text">0 Stok Menipis</span>
+          </button>
+          <div class="clock-chip" id="live-clock">--:--</div>
+        </div>
+      </header>
+
+      <main class="content" id="app-content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <!-- Bottom Bar Cepat untuk HP -->
+  <nav class="mobile-bottom-nav" aria-label="Navigasi Cepat HP">
+    <button class="mbn-item active" data-view="dashboard"><span>📊</span><small>Home</small></button>
+    <button class="mbn-item" data-view="kasir"><span>🧾</span><small>Kasir</small></button>
+    <button class="mbn-item" data-view="dapur"><span>🔥</span><small>Dapur</small></button>
+    <button class="mbn-item" data-view="stok"><span>📦</span><small>Stok</small></button>
+    <button class="mbn-item" data-view="keuangan"><span>💰</span><small>Kas</small></button>
+  </nav>
+
+  <!-- Modal Reusable -->
+  <div class="modal-overlay hidden" id="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Modal</h2>
+        <button class="icon-btn" id="btn-close-modal" aria-label="Tutup Modal">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

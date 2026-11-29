@@ -41,7 +41,22 @@ Tugas-SIM/
 ├── Kebutuhan.md                        # dokumen kebutuhan sistem (FR/NFR)
 ├── Proses Baru dan Target.md           # rancangan alur proses baru
 ├── mitra,masalah, dan proses saat ini.md  # analisis kondisi & masalah mitra
+├── kedai-ndrojos/                      # 🌐 aplikasi web SIM Kedai Ndrojos
+│   ├── index.html
+│   ├── README.md
+│   ├── css/style.css
+│   └── js/ (data.js, store.js, app.js)
 └── 17-November/                        # arsip tugas riset & dokumentasi
+```
+
+## 🌐 Menjalankan Web Kedai Ndrojos
+
+Aplikasi web berada di folder [`kedai-ndrojos/`](./kedai-ndrojos/index.html) menggunakan HTML/CSS/JavaScript ES Module (tanpa backend atau library eksternal, data dummy tersimpan di `localStorage`).
+
+```bash
+# Jalankan lewat local HTTP server agar ES Module termuat tanpa kendala CORS
+python -m http.server 8123
+# Lalu buka http://localhost:8123/kedai-ndrojos/index.html
 ```
 
 ## 🌿 Alur Kerja Git

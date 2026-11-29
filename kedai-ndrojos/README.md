@@ -1,0 +1,38 @@
+# 🍳 Aplikasi Web SIM Kedai Ndrojos
+
+Aplikasi web terintegrasi (**ERP · SCM · CRM**) untuk menjawab seluruh permasalahan operasional **Kedai Ndrojos** berdasarkan `INSTRUKSI.md`, `Kebutuhan.md`, `Proses Baru dan Target.md`, dan `mitra,masalah, dan proses saat ini.md`.
+
+## 🚀 Cara Menjalankan
+
+Karena aplikasi menggunakan JavaScript ES Module (`type="module"`), jalankan melalui server HTTP statis lokal (atau GitHub Pages / VS Code Live Server):
+
+```bash
+# Dari folder root Tugas-SIM
+python -m http.server 8123
+# Buka di browser:
+# http://localhost:8123/kedai-ndrojos/index.html
+```
+
+## 🧩 Modul & Integrasi Data (Single Source of Truth)
+
+Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiNdrojosSimV1'` di `localStorage`) dengan **data dummy**:
+
+1. **Dashboard** — Ringkasan pemasukan hari ini, laba/rugi bersih total, antrean dapur aktif, kasbon belum lunas, grafik 7 hari, dan peringatan stok minimum.
+2. **Kasir & Pesanan (`FR-01` & CRM)** — Katalog 49 menu sesuai struktur & harga yang disepakati, perhitungan total & kembalian otomatis, opsi *Bayar Langsung*, *Kirim ke Dapur Dulu (Bayar Nanti)*, atau *Catat Kasbon*, serta cetak struk.
+3. **Antrean Dapur (`FR-01.3`)** — Papan status (`Antrean Baru` → `Sedang Disiapkan` → `Siap Disajikan` → `Selesai`) agar tidak ada pesanan yang terlewat saat ramai.
+4. **Stok & Stock Opname (`FR-02`, `FR-03`)** — Pemakaian bahan otomatis saat pesanan masuk dapur, catat pemakaian produksi manual, stock opname berkala, edit batas minimum, notifikasi stok menipis, dan riwayat mutasi stok.
+5. **Pemasok & Kulakan (`FR-04`, `FR-05` — SCM)** — Perbandingan harga dan layanan antar antar-pemasok, pembuatan daftar kulakan otomatis dari bahan menipis, serta pencatatan pembelian yang otomatis menambah stok dan mencatat pengeluaran.
+6. **Keuangan & Kasbon (`FR-06` & CRM)** — Buku arus kas terpadu (pemasukan otomatis dari kasir & pelunasan kasbon, pengeluaran kulakan & operasional), pencatatan kerugian, serta pengelolaan utang & riwayat pelanggan.
+7. **Laporan Terintegrasi (`FR-07`)** — Laporan Laba/Rugi, Penjualan & Menu Terlaris, Persediaan Bahan, Arus Kas, dan Utang Pelanggan dengan filter periode, cetak laporan, serta ekspor CSV.
+
+## 📂 Struktur Berkas
+
+```
+kedai-ndrojos/
+├── index.html      # Kerangka halaman SPA responsif
+├── css/style.css   # Tema & tata letak responsif (laptop & HP)
+├── js/data.js      # Struktur menu yang disepakati + seed data dummy
+├── js/store.js     # State manager & logika integrasi terpusat
+├── js/app.js       # Renderer modul & handler interaksi UI
+└── README.md       # Dokumentasi modul web
+```
