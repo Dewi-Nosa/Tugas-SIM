@@ -781,7 +781,7 @@ function showSupplierSuggestionModal(bahanId) {
       ${offers.length === 0 ? `
         <p style="color:var(--text-muted);margin:0;">Belum ada supplier yang mendaftarkan harga untuk ${escapeHtml(bahan.nama)}. Anda dapat menambahkan harga di menu Supplier &amp; Pembelian.</p>
       ` : offers.map((o, idx) => `
-        <div class="supplier-contact-box" style="margin:0;${idx === 0 ? 'border-color:var(--primary);background:#fff7ed;' : ''}">
+        <div class="supplier-contact-box" style="margin:0;${idx === 0 ? 'border-color:var(--primary);background:#fef2f2;' : ''}">
           <div class="supplier-contact-row">
             <strong>${idx === 0 ? 'Rekomendasi #1 · ' : `Alternatif #${idx + 1} · `}${escapeHtml(o.namaPemasok)}</strong>
             <span class="badge ${o.isTermurah ? 'badge-success' : 'badge-muted'}">${formatRp(o.harga)}/${escapeHtml(bahan.satuan)}</span>
@@ -1533,7 +1533,7 @@ function renderDashboard() {
         </div>
         ${renderLineChartSvg(
           days.map((d) => d.label),
-          [{ name: 'Penjualan', color: '#d9480f', data: days.map((d) => d.total) }],
+          [{ name: 'Penjualan', color: '#c81e1e', data: days.map((d) => d.total) }],
           'sales7'
         )}
       </section>
@@ -2251,7 +2251,7 @@ function renderScm() {
 
         <div class="supplier-suggest-grid">
           ${topSupplier ? `
-            <div class="card" style="box-shadow:none;border-color:#fed7aa;">
+            <div class="card" style="box-shadow:none;border-color:#fecaca;">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
                 <div>
                   <span class="badge badge-success">Rekomendasi #1 Terbaik</span>
@@ -2960,7 +2960,7 @@ function renderLaporanPenjualanSection(r, arusHarian, topMenus) {
           </div>
           ${renderLineChartSvg(
             arusHarian.map((d) => d.label),
-            [{ name: 'Penjualan Lunas', color: '#d9480f', data: arusHarian.map((d) => d.penjualan) }],
+            [{ name: 'Penjualan Lunas', color: '#c81e1e', data: arusHarian.map((d) => d.penjualan) }],
             'lap-sales'
           )}
         </div>
