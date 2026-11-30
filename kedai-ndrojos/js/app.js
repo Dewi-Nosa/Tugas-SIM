@@ -332,6 +332,15 @@ function updateShellSessionUI() {
 
 function setView(viewName) {
   if (!VIEW_META[viewName]) return;
+  if (state.session) {
+    const verified = Store.getSession();
+    if (!verified) {
+      state.session = null;
+      render();
+      return;
+    }
+    state.session = verified;
+  }
   const role = state.session?.role || 'karyawan';
   if (state.session && !Store.canAccessView(role, viewName)) {
     showToast('Menu ini hanya dapat diakses oleh Pemilik (atau ubah izin di Pengaturan).', 'warning');
@@ -341,6 +350,9 @@ function setView(viewName) {
     state.pengaturanTab = 'akun_saya';
   }
   state.view = viewName;
+  try {
+    sessionStorage.setItem('kedaiNdrojosActiveView', viewName);
+  } catch { /* abaikan jika sessionStorage dibatasi */ }
   state.notifOpen = false;
   elPageTitle.textContent = VIEW_META[viewName].title;
   elPageSubtitle.textContent =
@@ -4314,9 +4326,26 @@ function renderPengaturan() {
 
 // ── Main Render & Event Binding ───────────────────────────────────────────────
 function render() {
+  if (state.session) {
+    state.session = Store.getSession();
+  }
   applyStoreThemeAndBranding();
   updateShellSessionUI();
   if (!state.session) return;
+
+  if (!Store.canAccessView(state.session.role, state.view)) {
+    state.view = 'dashboard';
+  }
+  if (VIEW_META[state.view]) {
+    elPageTitle.textContent = VIEW_META[state.view].title;
+    elPageSubtitle.textContent =
+      state.view === 'dashboard'
+        ? `Ringkasan operasional, penjualan, stok, dan keuangan ${Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos'}`
+        : VIEW_META[state.view].subtitle;
+    document.querySelectorAll('.nav-item, .mbn-item').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.view === state.view);
+    });
+  }
 
   updateBadges();
   const views = {
@@ -4520,6 +4549,9 @@ function submitKasirOrder(modeOverride = null) {
 
 function performLogout(message = 'Anda telah keluar. Silakan masuk kembali.') {
   Store.clearSession();
+  try {
+    sessionStorage.removeItem('kedaiNdrojosActiveView');
+  } catch { /* abaikan */ }
   state.session = null;
   state.loginError = '';
   state.notifOpen = false;
@@ -5977,8 +6009,15 @@ function updateDbStatusPill() {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 Store.load();
-Store.clearSession();
-state.session = null;
+state.session = Store.getSession();
+if (state.session) {
+  try {
+    const savedView = sessionStorage.getItem('kedaiNdrojosActiveView');
+    if (savedView && VIEW_META[savedView] && Store.canAccessView(state.session.role, savedView)) {
+      state.view = savedView;
+    }
+  } catch { /* abaikan */ }
+}
 Store.onDbStatusChange(updateDbStatusPill);
 bindLoginEvents();
 bindGlobalEvents();
@@ -5987,7 +6026,8 @@ updateDbStatusPill();
 render();
 Store.initRemoteSync().then((updated) => {
   updateDbStatusPill();
-  if (updated) render();
+  state.session = Store.getSession();
+  if (updated || !state.session) render();
 });
 fetchRealtimeWeather();
 setInterval(fetchRealtimeWeather, 15 * 60 * 1000);

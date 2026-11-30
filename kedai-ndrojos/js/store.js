@@ -2302,18 +2302,54 @@ class KedaiStore {
 
   // ── Autentikasi, Sesi & Hak Akses (Karyawan & Pemilik) ─────────────────────
 
+  _buatTokenSesi() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    return `kn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  _hitungSigSesi(akun, token) {
+    return hashPasswordLocal(`${akun.id}|${akun.username}|${akun.passwordHash}|${token}`);
+  }
+
   getSession() {
     try {
       const raw = localStorage.getItem(SESSION_STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed || !['pemilik', 'karyawan'].includes(parsed.role)) return null;
-      if (parsed.akunId) {
-        const akun = (this.data.akun || []).find((a) => a.id === Number(parsed.akunId));
-        if (akun && !akun.aktif) return null;
+      if (!parsed || !parsed.token || !parsed.akunId || !['pemilik', 'karyawan'].includes(parsed.role)) {
+        this.clearSession();
+        return null;
       }
-      return parsed;
+      if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() <= Date.now()) {
+        this.clearSession();
+        return null;
+      }
+
+      const akun = (this.data?.akun || []).find((a) => Number(a.id) === Number(parsed.akunId));
+      if (!akun || !akun.aktif) {
+        this.clearSession();
+        return null;
+      }
+
+      const expectedRole = akun.role === 'pemilik' ? 'pemilik' : 'karyawan';
+      const expectedSig = this._hitungSigSesi(akun, parsed.token);
+      if (parsed.role !== expectedRole || parsed.authSig !== expectedSig) {
+        this.clearSession();
+        return null;
+      }
+
+      return {
+        ...parsed,
+        nama: akun.nama,
+        username: akun.username,
+        role: expectedRole,
+        jabatan: akun.jabatan,
+        shift: akun.shift,
+      };
     } catch {
+      this.clearSession();
       return null;
     }
   }
@@ -2345,14 +2381,19 @@ class KedaiStore {
       throw new Error('Username atau kata sandi tidak sesuai.');
     }
 
+    const token = this._buatTokenSesi();
+    const now = Date.now();
     const session = {
+      token,
+      authSig: this._hitungSigSesi(akun, token),
       akunId: akun.id,
       username: akun.username,
       nama: akun.nama,
       role: akun.role === 'pemilik' ? 'pemilik' : 'karyawan',
       jabatan: akun.jabatan,
       shift: akun.shift,
-      loginAt: new Date().toISOString(),
+      loginAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
     };
     return this.saveSession(session);
   }
@@ -2375,6 +2416,19 @@ class KedaiStore {
     if (p1 !== p2) throw new Error('Konfirmasi kata sandi tidak cocok.');
     akun.passwordHash = hashPasswordLocal(p1);
     this.save();
+
+    // Perbarui authSig sesi aktif bila pengguna mengubah sandinya sendiri
+    try {
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && Number(parsed.akunId) === Number(akun.id) && parsed.token) {
+        parsed.authSig = this._hitungSigSesi(akun, parsed.token);
+        this.saveSession(parsed);
+      }
+    } catch {
+      /* abaikan bila gagal perbarui token lokal */
+    }
+
     return akun;
   }
 
