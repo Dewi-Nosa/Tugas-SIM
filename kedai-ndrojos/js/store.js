@@ -5,7 +5,7 @@ import {
   AKUN_SEED,
   createDefaultPengaturan,
   createInitialDatabase,
-} from './data.js?v=20261201';
+} from './data.js?v=20261201b';
 
 const PASSWORD_AWAL = '123456';
 
@@ -36,6 +36,8 @@ export function hashPasswordLocal(password) {
 /** Bersihkan label lama yang tidak relevan dari data yang tersimpan di browser. */
 function bersihkanTeksAplikasi(value) {
   if (typeof value === 'string') {
+    // Jangan pernah mengubah data URL (foto menu / QRIS): setiap karakter base64 berarti.
+    if (/^data:[^,]*,/i.test(value)) return value;
     return value
       .replace(/0800-0000-\d{4}/g, '0812-xxxx-xxxx')
       .replace(/\s*\((?:dummy|demo|simulasi)\)\s*/gi, ' ')
@@ -63,14 +65,19 @@ export function getStatusStok(jumlah, minStok) {
 
 /**
  * Normalisasi status pembayaran ke kontrak kanonik repo:
- * `lunas`, `belum_bayar`, atau `kasbon`.
+ * `lunas`, `belum_bayar`, `menunggu_konfirmasi`, atau `kasbon`.
  * Nilai alias dari data lama/modul lain tetap aman dibaca tanpa mengubah alur kasir.
  */
 export function normalizeStatusBayar(status) {
   const s = String(status || '').trim().toLowerCase();
-  if (['lunas', 'paid', 'selesai_bayar'].includes(s)) return 'lunas';
+  if (['lunas', 'paid', 'selesai_bayar', 'berhasil'].includes(s)) return 'lunas';
   if (['kasbon', 'utang', 'piutang', 'dp', 'down_payment', 'sebagian', 'partial'].includes(s)) {
     return 'kasbon';
+  }
+  if (
+    ['menunggu_konfirmasi', 'menunggu konfirmasi', 'pending_confirmation', 'pending', 'menunggu'].includes(s)
+  ) {
+    return 'menunggu_konfirmasi';
   }
   return 'belum_bayar';
 }
@@ -134,6 +141,50 @@ function isInPeriod(iso, periode) {
   return true;
 }
 
+/** Normalisasi konfigurasi QRIS agar data lama/import tetap kompatibel. */
+function normalizeQrisConfig(raw) {
+  const source = typeof raw === 'string' ? { dataUrl: raw } : (raw && typeof raw === 'object' ? raw : {});
+  const dataUrl = typeof source.dataUrl === 'string' ? source.dataUrl.trim() : '';
+  const valid = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/=\s]+$/i.test(dataUrl);
+  return {
+    dataUrl: valid ? dataUrl : '',
+    namaFile: valid && typeof source.namaFile === 'string' ? source.namaFile.trim().slice(0, 160) : '',
+    diunggahPada: valid && source.diunggahPada ? String(source.diunggahPada) : null,
+  };
+}
+
+/** Normalisasi daftar rekening dan pastikan hanya ada satu rekening utama. */
+function normalizeRekeningList(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const namaBank = String(item.namaBank ?? item.bank ?? '').trim();
+    const nomorRekening = String(item.nomorRekening ?? item.nomor ?? item.rekening ?? '').trim();
+    const namaPemilik = String(item.namaPemilik ?? item.pemilik ?? item.atasNama ?? '').trim();
+    if (!namaBank || !nomorRekening || !namaPemilik) continue;
+    let id = Number(item.id);
+    if (!Number.isFinite(id) || id <= 0 || seen.has(id)) id = out.length + 1;
+    while (seen.has(id)) id += 1;
+    seen.add(id);
+    out.push({
+      id,
+      namaBank: namaBank.slice(0, 60),
+      nomorRekening: nomorRekening.slice(0, 40),
+      namaPemilik: namaPemilik.slice(0, 80),
+      utama: Boolean(item.utama),
+    });
+  }
+  let primaryFound = false;
+  for (const rek of out) {
+    if (rek.utama && !primaryFound) primaryFound = true;
+    else if (rek.utama) rek.utama = false;
+  }
+  if (out.length > 0 && !primaryFound) out[0].utama = true;
+  return out;
+}
+
 class KedaiStore {
   constructor() {
     this.data = null;
@@ -185,6 +236,8 @@ class KedaiStore {
 
     const defSet = createDefaultPengaturan();
     const curSet = this.data.pengaturan && typeof this.data.pengaturan === 'object' ? this.data.pengaturan : {};
+    const curPembayaran =
+      curSet.pembayaran && typeof curSet.pembayaran === 'object' ? curSet.pembayaran : {};
     this.data.pengaturan = {
       profil: {
         ...defSet.profil,
@@ -202,6 +255,10 @@ class KedaiStore {
       },
       aksesKaryawan: { ...defSet.aksesKaryawan, ...(curSet.aksesKaryawan || {}) },
       keamanan: { ...defSet.keamanan, ...(curSet.keamanan || {}) },
+      pembayaran: {
+        qris: normalizeQrisConfig(curPembayaran.qris || defSet.pembayaran.qris),
+        rekening: normalizeRekeningList(curPembayaran.rekening || defSet.pembayaran.rekening),
+      },
     };
     this.data.meta.namaKedai = this.data.pengaturan.profil.namaKedai;
     this.data.meta.saldoAwalKas = this.data.pengaturan.operasional.saldoAwalKas;
@@ -358,7 +415,9 @@ class KedaiStore {
 
   getPesananBelumBayar() {
     return this.data.transaksi.filter(
-      (t) => normalizeStatusBayar(t.statusBayar) === 'belum_bayar' && t.statusDapur !== 'dibatalkan'
+      (t) =>
+        ['belum_bayar', 'menunggu_konfirmasi'].includes(normalizeStatusBayar(t.statusBayar)) &&
+        t.statusDapur !== 'dibatalkan'
     );
   }
 
@@ -735,6 +794,8 @@ class KedaiStore {
     uangDiterima = 0,
     petugasNama = '',
     petugasRole = '',
+    pembayaranTerverifikasi = false,
+    rekeningId = null,
   }) {
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error('Keranjang pesanan masih kosong.');
@@ -766,9 +827,30 @@ class KedaiStore {
 
     const total = normalizedItems.reduce((sum, i) => sum + i.subtotal, 0);
     const bayarNum = Number(uangDiterima) || 0;
+    const metodeDiminta = ['tunai', 'qris', 'transfer'].includes(String(metodeBayar || '').toLowerCase())
+      ? String(metodeBayar).toLowerCase()
+      : 'tunai';
 
     if (isLunasMode && bayarNum < total) {
       throw new Error(`Uang dibayar (${formatRp(bayarNum)}) kurang dari total (${formatRp(total)}).`);
+    }
+
+    // Pembayaran non-tunai hanya boleh lunas jika datanya tersedia dan kasir sudah memverifikasi.
+    if (isLunasMode && metodeDiminta === 'qris') {
+      if (!this.getQrisToko().dataUrl) {
+        throw new Error('QRIS belum diatur. Pemilik harus mengunggah gambar QRIS di Pengaturan Pembayaran.');
+      }
+      if (!pembayaranTerverifikasi) {
+        throw new Error('Centang konfirmasi bahwa pembayaran QRIS sudah benar-benar diterima sebelum menyelesaikan transaksi.');
+      }
+    }
+    if (isLunasMode && metodeDiminta === 'transfer') {
+      if (this.getDaftarRekening().length === 0) {
+        throw new Error('Rekening bank belum diatur. Pemilik harus menambahkan rekening di Pengaturan Pembayaran.');
+      }
+      if (!pembayaranTerverifikasi) {
+        throw new Error('Centang konfirmasi bahwa dana transfer sudah benar-benar masuk sebelum menyelesaikan transaksi.');
+      }
     }
 
     // Validasi stok SEBELUM data pesanan diubah agar tidak ada deduksi ganda/parsial.
@@ -785,13 +867,31 @@ class KedaiStore {
     let kembalian = 0;
     if (isLunasMode) {
       statusBayar = 'lunas';
-      metodeFinal = ['tunai', 'qris', 'transfer'].includes(metodeBayar) ? metodeBayar : 'tunai';
+      metodeFinal = metodeDiminta;
       bayar = bayarNum;
       kembalian = bayarNum - total;
     } else if (isKasbonMode) {
       statusBayar = 'kasbon';
       metodeFinal = 'kasbon';
+      // DP kasbon tetap tercatat sebagai uang diterima, bukan sebagai pendapatan lunas otomatis.
+      bayar = Math.min(total, Math.max(0, Math.round(bayarNum)));
+      kembalian = 0;
     }
+
+    const rekeningTerpilih = metodeFinal === 'transfer'
+      ? (() => {
+          const list = this.getDaftarRekening();
+          return list.find((r) => r.id === Number(rekeningId)) || list.find((r) => r.utama) || list[0] || null;
+        })()
+      : null;
+    const rekeningTujuan = rekeningTerpilih
+      ? {
+          id: rekeningTerpilih.id,
+          namaBank: rekeningTerpilih.namaBank,
+          nomorRekening: rekeningTerpilih.nomorRekening,
+          namaPemilik: rekeningTerpilih.namaPemilik,
+        }
+      : null;
 
     const rincianBarang = normalizedItems.map((it) => `${it.nama} (${it.qty}x)`).join(', ');
 
@@ -809,6 +909,9 @@ class KedaiStore {
       statusDapur: 'antrean',
       statusBayar,
       metodeBayar: metodeFinal,
+      rekeningTujuan,
+      pembayaranDikonfirmasiOleh: statusBayar === 'lunas' ? (petugasNama || '').trim() : '',
+      pembayaranDikonfirmasiPada: statusBayar === 'lunas' ? tanggal : null,
       stokDipotong: false,
       petugasNama: (petugasNama || '').trim(),
       petugasRole: (petugasRole || '').trim(),
@@ -860,6 +963,9 @@ class KedaiStore {
       if (lunas) {
         trx.statusBayar = 'lunas';
         trx.bayar = dp;
+        trx.kembalian = 0;
+        trx.pembayaranDikonfirmasiOleh = (petugasNama || '').trim();
+        trx.pembayaranDikonfirmasiPada = tanggal;
       }
       this.data.utang.unshift({
         id: nextId(this.data.utang),
@@ -979,13 +1085,32 @@ class KedaiStore {
     return true;
   }
 
-  prosesPembayaran(trxId, uangDiterima, modeBayar = 'lunas', namaKasbon = '', metodeBayar = 'tunai', noHp = '') {
+  prosesPembayaran(
+    trxId,
+    uangDiterima,
+    modeBayar = 'lunas',
+    namaKasbon = '',
+    metodeBayar = 'tunai',
+    noHp = '',
+    {
+      pembayaranTerverifikasi = false,
+      rekeningId = null,
+      petugasNama = '',
+    } = {}
+  ) {
     const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
     if (!trx) throw new Error('Transaksi tidak ditemukan.');
     if (trx.statusDapur === 'dibatalkan') {
       throw new Error('Pesanan sudah dibatalkan; pembayaran tidak dapat diproses.');
     }
     if (isStatusLunas(trx.statusBayar)) throw new Error('Transaksi ini sudah lunas.');
+
+    // Jika pesanan memiliki kasbon aktif, tagihan yang harus dibayar adalah sisa utang,
+    // bukan total pesanan (DP sudah dicatat sebelumnya).
+    const utangTerkait = this.data.utang.find((u) => u.trxId === trx.id && !u.lunas) || null;
+    const sudahDibayar = utangTerkait ? Math.max(0, Number(utangTerkait.dibayar) || 0) : 0;
+    const sisaUtang = utangTerkait ? Math.max(0, (Number(utangTerkait.sisa) ?? (trx.total - sudahDibayar))) : trx.total;
+    const tagihanSekarang = utangTerkait ? sisaUtang : trx.total;
 
     const tanggal = new Date().toISOString();
     const rincianBarang = (trx.items || []).map((it) => `${it.nama} (${it.qty}x)`).join(', ');
@@ -1042,8 +1167,10 @@ class KedaiStore {
     }
 
     const bayarNum = Number(uangDiterima) || 0;
-    if (bayarNum < trx.total) {
-      throw new Error(`Uang dibayar (${formatRp(bayarNum)}) kurang dari total (${formatRp(trx.total)}).`);
+    if (bayarNum < tagihanSekarang) {
+      throw new Error(
+        `Uang dibayar (${formatRp(bayarNum)}) kurang dari tagihan (${formatRp(tagihanSekarang)}).`
+      );
     }
 
     const metodeFinal = ['tunai', 'qris', 'transfer'].includes(metodeBayar) ? metodeBayar : 'tunai';
@@ -1053,18 +1180,69 @@ class KedaiStore {
         ? 'Transfer Bank'
         : 'Tunai';
 
+    // Validasi pembayaran non-tunai: data toko wajib ada dan kasir wajib memverifikasi dana masuk.
+    if (metodeFinal === 'qris') {
+      if (!this.getQrisToko().dataUrl) {
+        throw new Error('QRIS belum diatur. Unggah gambar QRIS di Pengaturan Pembayaran terlebih dahulu.');
+      }
+      if (!pembayaranTerverifikasi) {
+        throw new Error('Centang konfirmasi bahwa pembayaran QRIS sudah benar-benar diterima sebelum melunasi transaksi.');
+      }
+    }
+    if (metodeFinal === 'transfer') {
+      const daftar = this.getDaftarRekening();
+      if (daftar.length === 0) {
+        throw new Error('Rekening bank belum diatur. Tambahkan rekening di Pengaturan Pembayaran terlebih dahulu.');
+      }
+      if (!pembayaranTerverifikasi) {
+        throw new Error('Centang konfirmasi bahwa dana transfer sudah benar-benar masuk sebelum melunasi transaksi.');
+      }
+    }
+
+    const rekeningTerpilih = metodeFinal === 'transfer'
+      ? (() => {
+          const daftar = this.getDaftarRekening();
+          return daftar.find((r) => r.id === Number(rekeningId)) || daftar.find((r) => r.utama) || daftar[0] || null;
+        })()
+      : null;
+
+    const bayarSekarang = Math.min(bayarNum, tagihanSekarang);
+    if (utangTerkait) {
+      utangTerkait.dibayar = sudahDibayar + bayarSekarang;
+      utangTerkait.sisa = Math.max(0, sisaUtang - bayarSekarang);
+      utangTerkait.riwayatBayar = utangTerkait.riwayatBayar || [];
+      utangTerkait.riwayatBayar.push({ tanggal, jumlah: bayarSekarang });
+      if (utangTerkait.sisa <= 0) {
+        utangTerkait.sisa = 0;
+        utangTerkait.lunas = true;
+        utangTerkait.tanggalLunas = tanggal;
+      }
+    }
+
     trx.statusBayar = 'lunas';
     trx.metodeBayar = metodeFinal;
-    trx.bayar = bayarNum;
-    trx.kembalian = bayarNum - trx.total;
+    trx.bayar = sudahDibayar + bayarSekarang;
+    trx.kembalian = Math.max(0, bayarNum - tagihanSekarang);
+    trx.rekeningTujuan = rekeningTerpilih
+      ? {
+          id: rekeningTerpilih.id,
+          namaBank: rekeningTerpilih.namaBank,
+          nomorRekening: rekeningTerpilih.nomorRekening,
+          namaPemilik: rekeningTerpilih.namaPemilik,
+        }
+      : null;
+    trx.pembayaranDikonfirmasiOleh = (petugasNama || trx.petugasNama || '').trim();
+    trx.pembayaranDikonfirmasiPada = tanggal;
 
     this.data.arusKas.unshift({
       id: nextId(this.data.arusKas),
       tanggal,
       tipe: 'pemasukan',
-      kategori: 'Penjualan Kasir',
-      deskripsi: `Pembayaran ${trx.kode} (${trx.namaPelanggan} · ${metodeLabel})`,
-      jumlah: trx.total,
+      kategori: utangTerkait ? 'Pelunasan Kasbon' : 'Penjualan Kasir',
+      deskripsi: utangTerkait
+        ? `Pelunasan ${trx.kode} (${trx.namaPelanggan} · ${metodeLabel})`
+        : `Pembayaran ${trx.kode} (${trx.namaPelanggan} · ${metodeLabel})`,
+      jumlah: bayarSekarang,
       refId: trx.kode,
     });
 
@@ -2027,6 +2205,139 @@ class KedaiStore {
 
     this.save();
     return this.data.pengaturan;
+  }
+
+  // ── Pengaturan Pembayaran: QRIS & Rekening Bank ────────────────────────────
+
+  getPembayaranConfig() {
+    const cfg = this.data?.pengaturan?.pembayaran || {};
+    return {
+      qris: normalizeQrisConfig(cfg.qris),
+      rekening: normalizeRekeningList(cfg.rekening),
+    };
+  }
+
+  getQrisToko() {
+    return this.getPembayaranConfig().qris;
+  }
+
+  getDaftarRekening() {
+    return this.getPembayaranConfig().rekening;
+  }
+
+  getRekeningUtama() {
+    const list = this.getDaftarRekening();
+    return list.find((r) => r.utama) || list[0] || null;
+  }
+
+  _pastikanPembayaran() {
+    if (!this.data.pengaturan.pembayaran || typeof this.data.pengaturan.pembayaran !== 'object') {
+      this.data.pengaturan.pembayaran = {
+        qris: normalizeQrisConfig(null),
+        rekening: [],
+      };
+    }
+    return this.data.pengaturan.pembayaran;
+  }
+
+  _validasiRekening({ namaBank, nomorRekening, namaPemilik } = {}) {
+    const bank = String(namaBank ?? '').trim();
+    const nomor = String(nomorRekening ?? '').replace(/\s+/g, ' ').trim();
+    const pemilik = String(namaPemilik ?? '').trim();
+    if (!bank) throw new Error('Nama bank wajib diisi.');
+    if (!/^[0-9A-Za-z.\- ]{4,40}$/.test(nomor)) {
+      throw new Error('Nomor rekening wajib diisi (4–40 karakter angka/huruf).');
+    }
+    if (!pemilik) throw new Error('Nama pemilik rekening wajib diisi.');
+    return {
+      namaBank: bank.slice(0, 60),
+      nomorRekening: nomor.slice(0, 40),
+      namaPemilik: pemilik.slice(0, 80),
+    };
+  }
+
+  simpanQris({ dataUrl, namaFile = '' } = {}) {
+    const clean = String(dataUrl ?? '').trim();
+    if (!/^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/=\s]+$/i.test(clean)) {
+      throw new Error('Format gambar QRIS harus JPG, JPEG, atau PNG.');
+    }
+    // Batas aman agar kuota localStorage (umumnya 5 MB) tidak habis.
+    if (clean.length > 3_200_000) {
+      throw new Error('Ukuran gambar QRIS terlalu besar. Gunakan gambar di bawah 2 MB.');
+    }
+    const cfg = this._pastikanPembayaran();
+    cfg.qris = {
+      dataUrl: clean,
+      namaFile: String(namaFile ?? '').trim().slice(0, 160),
+      diunggahPada: new Date().toISOString(),
+    };
+    this.save();
+    return cfg.qris;
+  }
+
+  hapusQris() {
+    const cfg = this._pastikanPembayaran();
+    cfg.qris = normalizeQrisConfig(null);
+    this.save();
+    return cfg.qris;
+  }
+
+  tambahRekening({ namaBank, nomorRekening, namaPemilik, utama = false } = {}) {
+    const cfg = this._pastikanPembayaran();
+    const list = normalizeRekeningList(cfg.rekening);
+    const clean = this._validasiRekening({ namaBank, nomorRekening, namaPemilik });
+    const record = {
+      id: nextId(list),
+      ...clean,
+      utama: list.length === 0 ? true : Boolean(utama),
+    };
+    if (record.utama) list.forEach((r) => { r.utama = false; });
+    list.push(record);
+    cfg.rekening = list;
+    this.save();
+    return record;
+  }
+
+  updateRekening(rekeningId, { namaBank, nomorRekening, namaPemilik, utama } = {}) {
+    const cfg = this._pastikanPembayaran();
+    const list = normalizeRekeningList(cfg.rekening);
+    const idx = list.findIndex((r) => r.id === Number(rekeningId));
+    if (idx < 0) throw new Error('Rekening bank tidak ditemukan.');
+    const clean = this._validasiRekening({ namaBank, nomorRekening, namaPemilik });
+    const record = {
+      ...list[idx],
+      ...clean,
+      utama: utama !== undefined ? Boolean(utama) : list[idx].utama,
+    };
+    if (record.utama) list.forEach((r) => { r.utama = false; });
+    list[idx] = record;
+    if (list.length > 0 && !list.some((r) => r.utama)) list[0].utama = true;
+    cfg.rekening = list;
+    this.save();
+    return list[idx];
+  }
+
+  hapusRekening(rekeningId) {
+    const cfg = this._pastikanPembayaran();
+    const list = normalizeRekeningList(cfg.rekening);
+    const target = list.find((r) => r.id === Number(rekeningId));
+    if (!target) throw new Error('Rekening bank tidak ditemukan.');
+    const sisa = list.filter((r) => r.id !== target.id);
+    if (target.utama && sisa.length > 0) sisa[0].utama = true;
+    cfg.rekening = sisa;
+    this.save();
+    return sisa;
+  }
+
+  setRekeningUtama(rekeningId) {
+    const cfg = this._pastikanPembayaran();
+    const list = normalizeRekeningList(cfg.rekening);
+    const target = list.find((r) => r.id === Number(rekeningId));
+    if (!target) throw new Error('Rekening bank tidak ditemukan.');
+    list.forEach((r) => { r.utama = r.id === target.id; });
+    cfg.rekening = list;
+    this.save();
+    return list.find((r) => r.utama);
   }
 
   terapkanBatasMinDefaultKeSemua() {

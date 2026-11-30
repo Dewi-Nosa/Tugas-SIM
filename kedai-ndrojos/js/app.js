@@ -1,4 +1,4 @@
-import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261201';
+import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261201b';
 
 const VIEW_META = {
   dashboard: {
@@ -43,7 +43,8 @@ const state = {
   view: 'dashboard',
   session: null,
   loginError: '',
-  pengaturanTab: 'profil', // 'profil' | 'operasional' | 'akses' | 'cadangan' | 'akun_saya'
+  pengaturanTab: 'profil', // 'profil' | 'pembayaran' | 'operasional' | 'akses' | 'cadangan' | 'akun_saya'
+  editRekeningId: null,
   kasirKategori: 'Semua', // 'Semua' | 'Makanan' | 'Minuman'
   kasirCari: '',
   cart: [],
@@ -52,6 +53,8 @@ const state = {
   kasirCatatan: '',
   kasirMetodeBayar: 'tunai', // 'tunai' | 'qris' | 'transfer' | 'kasbon'
   kasirUangBayar: '',
+  kasirPembayaranTerverifikasi: false,
+  kasirRekeningId: '',
   utangCari: '',
   utangFilter: 'semua', // 'semua' | 'lunas' | 'belum_lunas'
   stokTab: 'persediaan', // 'persediaan' | 'mutasi'
@@ -317,7 +320,7 @@ function setView(viewName) {
     showToast('Menu ini hanya dapat diakses oleh Pemilik (atau ubah izin di Pengaturan).', 'warning');
     return;
   }
-  if (viewName === 'pengaturan' && role !== 'pemilik' && ['profil', 'akses', 'cadangan'].includes(state.pengaturanTab)) {
+  if (viewName === 'pengaturan' && role !== 'pemilik' && ['profil', 'pembayaran', 'akses', 'cadangan'].includes(state.pengaturanTab)) {
     state.pengaturanTab = 'akun_saya';
   }
   state.view = viewName;
@@ -433,9 +436,10 @@ function getLabelStatusDapur(status) {
 
 function getLabelStatusBayar(status) {
   const map = {
-    lunas:       { text: 'Lunas', cls: 'badge-success' },
-    belum_bayar: { text: 'Belum Bayar', cls: 'badge-danger' },
-    kasbon:      { text: 'Kasbon', cls: 'badge-warning' },
+    lunas:                { text: 'Berhasil / Lunas', cls: 'badge-success' },
+    belum_bayar:          { text: 'Belum Dibayar', cls: 'badge-danger' },
+    menunggu_konfirmasi:  { text: 'Menunggu Konfirmasi', cls: 'badge-warning' },
+    kasbon:               { text: 'Belum Lunas / Kasbon', cls: 'badge-warning' },
   };
   return map[normalizeStatusBayar(status)] || { text: status, cls: 'badge-muted' };
 }
@@ -452,6 +456,198 @@ function getLabelMetodeBayar(metode) {
     belum_bayar: 'Belum Bayar',
   };
   return map[metode] || 'Tunai';
+}
+
+function getPembayaranConfig() {
+  // Gunakan config yang sudah dinormalisasi Store agar UI dan validasi database selaras.
+  const cfg = Store.getPembayaranConfig();
+  return {
+    qris: cfg.qris?.dataUrl ? cfg.qris : null,
+    rekening: Array.isArray(cfg.rekening) ? cfg.rekening : [],
+  };
+}
+
+function getRekeningTerpilih(rekeningId) {
+  const { rekening } = getPembayaranConfig();
+  return (
+    rekening.find((r) => r.id === Number(rekeningId)) ||
+    rekening.find((r) => r.utama) ||
+    rekening[0] ||
+    null
+  );
+}
+
+function paymentStatusFor(metode, total, uang, verified = false) {
+  // Kasbon tetap berstatus belum lunas meskipun ada DP; pelunasannya dicatat terpisah.
+  if (metode === 'kasbon') return 'kasbon';
+  if (metode === 'qris' || metode === 'transfer') {
+    return verified ? 'lunas' : 'menunggu_konfirmasi';
+  }
+  return total > 0 && Number(uang) >= total ? 'menunggu_konfirmasi' : 'belum_bayar';
+}
+
+/**
+ * Panel detail metode pembayaran yang dipakai bersama oleh halaman Kasir dan modal
+ * "Proses Bayar". `prefix` membedakan ID agar tidak bentrok saat modal terbuka.
+ */
+function renderPaymentDetailPanel(metode, total, opts = {}) {
+  const prefix = opts.prefix || 'kasir';
+  const uangRaw = opts.uang ?? '';
+  const uang = Number(uangRaw) || 0;
+  const verified = Boolean(opts.verified);
+  const { qris, rekening } = getPembayaranConfig();
+  const status = getLabelStatusBayar(paymentStatusFor(metode, total, uang, verified));
+  const totalLine = `
+    <div class="payment-total-line">
+      <span>Total pesanan</span>
+      <strong>${formatRp(total)}</strong>
+    </div>
+  `;
+
+  if (metode === 'tunai') {
+    return `
+      <div class="payment-detail-card" data-payment-panel="tunai">
+        <div class="payment-detail-head">
+          <strong>Pembayaran Tunai</strong>
+          <span class="badge ${status.cls}">${status.text}</span>
+        </div>
+        <div class="field">
+          <label for="${prefix}-uang-bayar">Uang Diterima (Rp)</label>
+          <input id="${prefix}-uang-bayar" class="input" type="number" min="0" inputmode="numeric"
+            placeholder="Masukkan nominal uang yang diterima kasir" value="${escapeHtml(uangRaw)}" />
+          <div class="quick-cash">
+            <button type="button" data-pos-cash="${total}">Uang Pas</button>
+            <button type="button" data-pos-cash="10000">Rp10.000</button>
+            <button type="button" data-pos-cash="20000">Rp20.000</button>
+            <button type="button" data-pos-cash="50000">Rp50.000</button>
+            <button type="button" data-pos-cash="100000">Rp100.000</button>
+          </div>
+        </div>
+        <div class="total-box" style="margin-bottom:0;">
+          ${totalLine}
+          <div class="total-row" style="margin-top:6px;">
+            <span>Kembalian Otomatis</span>
+            <strong id="${prefix}-kembalian-text" class="kpi-value ${total > 0 && uang >= total ? 'success' : (uang > 0 ? 'danger' : '')}" style="font-size:1.1rem;">
+              ${total === 0 ? 'Rp0' : uang >= total ? formatRp(uang - total) : `Kurang ${formatRp(total - uang)}`}
+            </strong>
+          </div>
+        </div>
+        ${total > 0 && uang > 0 && uang < total ? `
+          <div class="payment-alert payment-alert-danger">Nominal pembayaran masih kurang ${formatRp(total - uang)}. Transaksi belum dapat diselesaikan.</div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  if (metode === 'qris') {
+    const namaKedai = Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos';
+    return `
+      <div class="payment-detail-card" data-payment-panel="qris">
+        <div class="payment-detail-head">
+          <strong>Pembayaran QRIS</strong>
+          <span class="badge ${status.cls}">${status.text}</span>
+        </div>
+        ${qris ? `
+          <div class="qris-box">
+            <img src="${escapeHtml(qris.dataUrl)}" alt="Gambar QRIS resmi ${escapeHtml(namaKedai)}" class="qris-image" />
+            <div class="qris-caption">QRIS resmi ${escapeHtml(namaKedai)}${qris.namaFile ? ` · ${escapeHtml(qris.namaFile)}` : ''}</div>
+          </div>
+          ${totalLine}
+          <div class="payment-instruction">
+            ${svgIcon('alert', 15)}
+            <span>Minta pelanggan memindai gambar QRIS di atas memakai aplikasi pembayaran (mobile banking / e-wallet) dan memastikan nominal sesuai total pesanan.</span>
+          </div>
+          <label class="confirm-payment-check" for="${prefix}-verifikasi-bayar">
+            <input type="checkbox" id="${prefix}-verifikasi-bayar" ${verified ? 'checked' : ''} />
+            <span>Saya sudah memeriksa dan pembayaran QRIS benar-benar diterima.</span>
+          </label>
+          ${!verified ? '<div class="payment-alert">Centang konfirmasi pemeriksaan di atas agar tombol konfirmasi pembayaran aktif.</div>' : ''}
+        ` : `
+          <div class="payment-alert payment-alert-danger">
+            <strong>QRIS belum tersedia.</strong> Pemilik toko perlu mengunggah gambar QRIS asli melalui
+            <strong>Pengaturan → Pengaturan Pembayaran</strong>. Transaksi QRIS tidak dapat diselesaikan sebelum gambar QRIS tersedia.
+          </div>
+        `}
+      </div>
+    `;
+  }
+
+  if (metode === 'transfer') {
+    const selected = getRekeningTerpilih(opts.rekeningId);
+    return `
+      <div class="payment-detail-card" data-payment-panel="transfer">
+        <div class="payment-detail-head">
+          <strong>Transfer Bank</strong>
+          <span class="badge ${status.cls}">${status.text}</span>
+        </div>
+        ${rekening.length === 0 ? `
+          <div class="payment-alert payment-alert-danger">
+            <strong>Rekening bank belum tersedia.</strong> Pemilik toko perlu menambahkan rekening melalui
+            <strong>Pengaturan → Pengaturan Pembayaran</strong>. Transaksi transfer tidak dapat diselesaikan sebelum rekening diatur.
+          </div>
+        ` : `
+          ${rekening.length > 1 ? `
+            <div class="field">
+              <label for="${prefix}-rekening-select">Rekening Tujuan</label>
+              <select id="${prefix}-rekening-select" class="select" data-payment-rekening="1">
+                ${rekening.map((r) => `
+                  <option value="${r.id}" ${selected && r.id === selected.id ? 'selected' : ''}>
+                    ${escapeHtml(r.namaBank)} — ${escapeHtml(r.nomorRekening)}${r.utama ? ' (Utama)' : ''}
+                  </option>
+                `).join('')}
+              </select>
+            </div>
+          ` : ''}
+          ${selected ? `
+            <div class="bank-detail-card">
+              <div class="bank-detail-row"><span>Bank</span><strong>${escapeHtml(selected.namaBank)}</strong></div>
+              <div class="bank-detail-row"><span>Nomor Rekening</span><strong class="bank-number">${escapeHtml(selected.nomorRekening)}</strong></div>
+              <div class="bank-detail-row"><span>Nama Pemilik</span><strong>${escapeHtml(selected.namaPemilik)}</strong></div>
+              <button type="button" class="btn btn-outline btn-sm" data-copy-rekening="${selected.id}">
+                ${svgIcon('copy', 14)}<span>Salin Nomor Rekening</span>
+              </button>
+            </div>
+          ` : ''}
+          ${totalLine}
+          <div class="payment-instruction">
+            ${svgIcon('alert', 15)}
+            <span>Minta pelanggan melakukan transfer sesuai total pesanan ke rekening di atas, lalu periksa mutasi rekening sebelum mengonfirmasi.</span>
+          </div>
+          <label class="confirm-payment-check" for="${prefix}-verifikasi-bayar">
+            <input type="checkbox" id="${prefix}-verifikasi-bayar" ${verified ? 'checked' : ''} />
+            <span>Saya sudah memeriksa dan dana transfer benar-benar masuk.</span>
+          </label>
+          ${!verified ? '<div class="payment-alert">Centang konfirmasi pemeriksaan di atas agar tombol konfirmasi pembayaran aktif.</div>' : ''}
+        `}
+      </div>
+    `;
+  }
+
+  if (metode === 'kasbon') {
+    return `
+      <div class="payment-detail-card" data-payment-panel="kasbon">
+        <div class="payment-detail-head">
+          <strong>Kasbon / Bayar Nanti</strong>
+          <span class="badge ${status.cls}">${status.text}</span>
+        </div>
+        ${totalLine}
+        <div class="field">
+          <label for="${prefix}-uang-bayar">DP / Uang Muka (Rp, opsional)</label>
+          <input id="${prefix}-uang-bayar" class="input" type="number" min="0" inputmode="numeric"
+            placeholder="0 jika belum ada DP" value="${escapeHtml(uangRaw)}" />
+        </div>
+        <div class="payment-alert">
+          Kasbon dicatat sebagai transaksi <strong>belum lunas</strong>. Nilai pesanan tidak dihitung sebagai pendapatan tunai sampai pelanggan benar-benar membayar.
+        </div>
+        <div class="payment-instruction">
+          ${svgIcon('alert', 15)}
+          <span>Isi nama pelanggan pada kolom di atas. Nominal utang mengikuti total pesanan${uang > 0 ? `; sisa utang setelah DP ${formatRp(Math.max(0, total - uang))}` : ''}.</span>
+        </div>
+      </div>
+    `;
+  }
+
+  return '';
 }
 
 function getCartQty(menuId) {
@@ -966,6 +1162,13 @@ function showStrukModal(trxId) {
 function showBayarTagihanModal(trxId) {
   const trx = Store.data.transaksi.find((t) => t.id === Number(trxId));
   if (!trx) return;
+  const utangTerkait = Store.data.utang.find((u) => u.trxId === trx.id && !u.lunas) || null;
+  const tagihan = utangTerkait ? Math.max(0, Number(utangTerkait.sisa) || 0) : trx.total;
+  let metode = ['qris', 'transfer'].includes(trx.metodeBayar) ? trx.metodeBayar : 'tunai';
+  let uang = String(tagihan);
+  let verified = false;
+  let rekeningId = Store.getRekeningUtama()?.id || '';
+
   const html = `
     <form id="form-bayar-tagihan" class="form-grid" data-trx-id="${trx.id}">
       <div class="total-box">
@@ -973,36 +1176,20 @@ function showBayarTagihanModal(trxId) {
         <div class="total-row"><span>Pelanggan</span><span>${escapeHtml(trx.namaPelanggan)}</span></div>
         <div class="total-row" style="margin-top:6px;">
           <span>Total Tagihan</span>
-          <span class="total-big">${formatRp(trx.total)}</span>
+          <span class="total-big">${formatRp(tagihan)}</span>
         </div>
       </div>
 
       <div class="field">
         <label for="modal-metode-bayar">Metode Pembayaran</label>
         <select id="modal-metode-bayar" class="select">
-          <option value="tunai">Tunai</option>
-          <option value="qris">QRIS</option>
-          <option value="transfer">Transfer Bank</option>
+          <option value="tunai" ${metode === 'tunai' ? 'selected' : ''}>Tunai</option>
+          <option value="qris" ${metode === 'qris' ? 'selected' : ''}>QRIS</option>
+          <option value="transfer" ${metode === 'transfer' ? 'selected' : ''}>Transfer Bank</option>
         </select>
       </div>
 
-      <div class="field">
-        <label for="modal-uang-bayar">Nominal Uang Dibayar (Rp)</label>
-        <input id="modal-uang-bayar" class="input" type="number" min="0" value="${trx.total}" required />
-        <div class="quick-cash">
-          <button type="button" data-quick-cash="${trx.total}">Uang Pas</button>
-          <button type="button" data-quick-cash="20000">20rb</button>
-          <button type="button" data-quick-cash="50000">50rb</button>
-          <button type="button" data-quick-cash="100000">100rb</button>
-        </div>
-      </div>
-
-      <div class="total-box">
-        <div class="total-row">
-          <span>Kembalian Otomatis</span>
-          <strong id="modal-kembalian-preview" class="kpi-value success" style="font-size:1.15rem;">Rp0</strong>
-        </div>
-      </div>
+      <div id="modal-payment-detail"></div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;">
         <button type="button" class="btn btn-warning" id="btn-ubah-kasbon" data-trx-id="${trx.id}">
@@ -1010,36 +1197,93 @@ function showBayarTagihanModal(trxId) {
         </button>
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
-          <button type="submit" class="btn btn-success">Lunasi &amp; Simpan</button>
+          <button type="submit" class="btn btn-success" id="modal-btn-lunasi">Lunasi &amp; Simpan</button>
         </div>
       </div>
     </form>
   `;
   openModal(`Proses Pembayaran ${trx.kode}`, html);
 
-  const input = document.getElementById('modal-uang-bayar');
+  const form = document.getElementById('form-bayar-tagihan');
+  const detail = document.getElementById('modal-payment-detail');
+  const btnLunasi = document.getElementById('modal-btn-lunasi');
   const metodeSel = document.getElementById('modal-metode-bayar');
-  const preview = document.getElementById('modal-kembalian-preview');
-  const updatePreview = () => {
-    const val = Number(input.value) || 0;
-    const diff = val - trx.total;
-    preview.textContent = diff >= 0 ? formatRp(diff) : `Kurang ${formatRp(Math.abs(diff))}`;
-    preview.className = `kpi-value ${diff >= 0 ? 'success' : 'danger'}`;
-  };
-  input.addEventListener('input', updatePreview);
-  metodeSel?.addEventListener('change', () => {
-    if (metodeSel.value === 'qris' || metodeSel.value === 'transfer') {
-      input.value = trx.total;
-      updatePreview();
+
+  const updateButton = () => {
+    const { qris, rekening } = getPembayaranConfig();
+    let disabled = false;
+    if (metode === 'tunai') disabled = (Number(uang) || 0) < tagihan;
+    if (metode === 'qris') disabled = !qris || !verified;
+    if (metode === 'transfer') disabled = rekening.length === 0 || !verified;
+    btnLunasi.disabled = disabled;
+    // Data ini dibaca oleh handler submit global di bindGlobalEvents().
+    if (form) {
+      form.dataset.metodeBayar = metode;
+      form.dataset.uangBayar = String(uang);
+      form.dataset.pembayaranTerverifikasi = String(verified);
+      form.dataset.rekeningId = String(rekeningId || '');
     }
-  });
-  elModalBody.querySelectorAll('[data-quick-cash]').forEach((b) => {
-    b.addEventListener('click', () => {
-      input.value = b.dataset.quickCash;
-      updatePreview();
+  };
+
+  const wireDetail = () => {
+    const input = detail.querySelector('#modal-uang-bayar');
+    input?.addEventListener('input', () => {
+      uang = input.value;
+      const diff = (Number(uang) || 0) - tagihan;
+      const lbl = detail.querySelector('#modal-kembalian-text');
+      if (lbl) {
+        lbl.textContent = diff >= 0 ? formatRp(diff) : `Kurang ${formatRp(Math.abs(diff))}`;
+        lbl.className = `kpi-value ${diff >= 0 ? 'success' : 'danger'}`;
+      }
+      updateButton();
     });
+    detail.querySelectorAll('[data-pos-cash]').forEach((b) => {
+      b.addEventListener('click', () => {
+        uang = String(b.dataset.posCash);
+        if (input) {
+          input.value = uang;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        updateButton();
+      });
+    });
+    detail.querySelector('#modal-verifikasi-bayar')?.addEventListener('change', (e) => {
+      verified = Boolean(e.target.checked);
+      renderDetail();
+    });
+    detail.querySelector('#modal-rekening-select')?.addEventListener('change', (e) => {
+      rekeningId = e.target.value;
+      verified = false;
+      renderDetail();
+    });
+    detail.querySelectorAll('[data-copy-rekening]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const rek = Store.getDaftarRekening().find((r) => r.id === Number(b.dataset.copyRekening));
+        if (rek) copyTextToClipboard(rek.nomorRekening, `Nomor rekening ${rek.namaBank}`);
+      });
+    });
+  };
+
+  const renderDetail = () => {
+    detail.innerHTML = renderPaymentDetailPanel(metode, tagihan, {
+      prefix: 'modal',
+      uang,
+      verified,
+      rekeningId,
+    });
+    wireDetail();
+    updateButton();
+  };
+
+  metodeSel?.addEventListener('change', () => {
+    metode = metodeSel.value;
+    verified = false;
+    uang = String(tagihan);
+    if (metode === 'transfer') rekeningId = Store.getRekeningUtama()?.id || '';
+    renderDetail();
   });
-  updatePreview();
+
+  renderDetail();
 }
 
 function showMenuFormModal(menuId = null) {
@@ -1823,6 +2067,36 @@ function renderKasir() {
   const pelangganList = Store.getPelangganList();
   const pendingBayar = Store.getPesananBelumBayar();
   const isKasbon = state.kasirMetodeBayar === 'kasbon';
+  const pembayaranCfg = getPembayaranConfig();
+  const rekeningTerpilih = getRekeningTerpilih(state.kasirRekeningId);
+  const statusBayarKey = paymentStatusFor(
+    state.kasirMetodeBayar,
+    totalCart,
+    state.kasirUangBayar,
+    state.kasirPembayaranTerverifikasi
+  );
+  const statusBayarLabel = getLabelStatusBayar(statusBayarKey);
+  const qrisSiap = Boolean(pembayaranCfg.qris);
+  const transferSiap = pembayaranCfg.rekening.length > 0;
+  const nonTunaiSiap = state.kasirMetodeBayar === 'qris' ? qrisSiap
+    : state.kasirMetodeBayar === 'transfer' ? transferSiap
+    : true;
+  const cashCukup = totalCart > 0 && bayarNum >= totalCart;
+  const namaKasbon = state.kasirPelanggan.trim();
+  const kasbonSiap = Boolean(namaKasbon) && namaKasbon.toLowerCase() !== 'pelanggan umum';
+  const submitDisabled =
+    state.cart.length === 0 ||
+    (state.kasirMetodeBayar === 'tunai' && !cashCukup) ||
+    ((state.kasirMetodeBayar === 'qris' || state.kasirMetodeBayar === 'transfer') &&
+      (!nonTunaiSiap || !state.kasirPembayaranTerverifikasi)) ||
+    (state.kasirMetodeBayar === 'kasbon' && !kasbonSiap);
+  const submitLabel = isKasbon
+    ? 'Simpan Kasbon (Belum Lunas) &amp; Kirim ke Dapur'
+    : state.kasirMetodeBayar === 'qris'
+      ? 'Konfirmasi Pembayaran QRIS'
+      : state.kasirMetodeBayar === 'transfer'
+        ? 'Konfirmasi Transfer Bank'
+        : 'Konfirmasi Pembayaran Tunai';
 
   const paymentMethods = [
     { key: 'tunai', label: 'Tunai' },
@@ -1967,36 +2241,35 @@ function renderKasir() {
           </div>
         </div>
 
-        <div class="field" style="margin-bottom:10px;">
-          <label for="kasir-uang-bayar">${isKasbon ? 'Uang Dibayar / DP Kasbon (Rp, opsional)' : 'Uang Dibayar (Rp)'}</label>
-          <input id="kasir-uang-bayar" class="input" type="number" min="0"
-            placeholder="${isKasbon ? '0 jika belum ada DP' : 'Masukkan nominal dibayar'}"
-            value="${escapeHtml(state.kasirUangBayar)}" />
-          <div class="quick-cash">
-            <button type="button" data-pos-cash="${totalCart}">Uang Pas</button>
-            <button type="button" data-pos-cash="20000">20rb</button>
-            <button type="button" data-pos-cash="50000">50rb</button>
-            <button type="button" data-pos-cash="100000">100rb</button>
-          </div>
+        <div class="payment-status-line">
+          <span>Status Pembayaran</span>
+          <span class="badge ${statusBayarLabel.cls}" id="kasir-status-badge">${statusBayarLabel.text}</span>
         </div>
 
-        <div class="total-box" style="margin-top:0;">
-          <div class="total-row">
-            <span>Uang Kembalian</span>
-            <strong id="kasir-kembalian-text" class="kpi-value ${totalCart > 0 && bayarNum >= totalCart ? 'success' : (!isKasbon && bayarNum > 0 && kembalian < 0 ? 'danger' : '')}" style="font-size:1.1rem;">
-              ${totalCart === 0
-                ? 'Rp0'
-                : isKasbon
-                  ? (bayarNum >= totalCart ? formatRp(kembalian) : `Sisa Kasbon ${formatRp(totalCart - bayarNum)}`)
-                  : (bayarNum >= totalCart ? formatRp(kembalian) : (bayarNum > 0 ? `Kurang ${formatRp(Math.abs(kembalian))}` : 'Rp0'))}
-            </strong>
-          </div>
-        </div>
+        ${renderPaymentDetailPanel(state.kasirMetodeBayar, totalCart, {
+          prefix: 'kasir',
+          uang: state.kasirUangBayar,
+          verified: state.kasirPembayaranTerverifikasi,
+          rekeningId: state.kasirRekeningId,
+        })}
 
-        <div style="display:grid;gap:8px;">
-          <button type="button" class="btn btn-primary btn-full" id="btn-submit-pesanan" ${state.cart.length === 0 ? 'disabled' : ''}>
-            ${isKasbon ? 'Simpan Kasbon &amp; Bayar' : 'Bayar &amp; Kirim ke Dapur'}
+        <div style="display:grid;gap:8px;margin-top:12px;">
+          <button type="button" class="btn btn-primary btn-full" id="btn-submit-pesanan" ${submitDisabled ? 'disabled' : ''}>
+            ${submitLabel}
           </button>
+          <div id="kasir-submit-hint" class="payment-submit-hint">
+            ${isKasbon
+              ? (kasbonSiap ? 'Kasbon akan dicatat sebagai transaksi belum lunas.' : 'Isi nama pelanggan (bukan Pelanggan Umum) untuk mencatat kasbon.')
+              : state.kasirMetodeBayar === 'qris' && !qrisSiap
+                ? 'QRIS belum diatur oleh Pemilik. Transaksi QRIS tidak dapat diselesaikan.'
+                : state.kasirMetodeBayar === 'transfer' && !transferSiap
+                  ? 'Rekening bank belum diatur oleh Pemilik. Transaksi transfer tidak dapat diselesaikan.'
+                  : (state.kasirMetodeBayar === 'qris' || state.kasirMetodeBayar === 'transfer') && !state.kasirPembayaranTerverifikasi
+                    ? 'Centang pemeriksaan pembayaran agar tombol konfirmasi aktif.'
+                    : state.kasirMetodeBayar === 'tunai' && !cashCukup && totalCart > 0
+                      ? 'Nominal uang diterima masih kurang dari total pesanan.'
+                      : 'Pembayaran dapat dikonfirmasi setelah kasir memeriksa dana diterima.'}
+          </div>
           <button type="button" class="btn btn-outline btn-sm btn-full" id="btn-kirim-dapur-nanti" ${state.cart.length === 0 ? 'disabled' : ''}>
             Kirim ke Dapur Dulu (Bayar Nanti)
           </button>
@@ -3325,7 +3598,7 @@ function renderLoginScreen() {
     <div class="login-shell">
       <div class="login-showcase">
         <div class="login-brand-row">
-          <img class="login-brand-logo" src="./assets/nasi-ayam.svg?v=20261201" alt="" />
+          <img class="login-brand-logo" src="./assets/nasi-ayam.svg?v=20261201b" alt="" />
           <h1 class="login-brand-name">${escapeHtml(namaKedai)}</h1>
         </div>
       </div>
@@ -3417,6 +3690,9 @@ function renderPengaturan() {
   const ops = cfg.operasional;
   const akses = cfg.aksesKaryawan;
   const keamanan = cfg.keamanan;
+  const pembayaran = Store.getPembayaranConfig();
+  const qrisAktif = Boolean(pembayaran.qris?.dataUrl);
+  const editRek = pembayaran.rekening.find((r) => r.id === Number(state.editRekeningId)) || null;
   const session = state.session || { nama: 'Pengguna', role: 'karyawan', jabatan: '-', shift: '-' };
   const isPemilik = session.role === 'pemilik';
   const activeTab = isPemilik
@@ -3426,6 +3702,7 @@ function renderPengaturan() {
   const tabs = isPemilik
     ? [
         { key: 'profil', label: 'Profil Kedai & Struk' },
+        { key: 'pembayaran', label: 'Pengaturan Pembayaran' },
         { key: 'operasional', label: 'Operasional & Tampilan' },
         { key: 'akses', label: 'Hak Akses & Akun' },
         { key: 'cadangan', label: 'Data & Cadangan' },
@@ -3630,6 +3907,123 @@ function renderPengaturan() {
         </div>
       </section>
     `) : ''}
+
+    ${isPemilik && activeTab === 'pembayaran' ? `
+      <div class="settings-grid">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>QRIS Toko</h2>
+              <small class="card-sub">Unggah gambar QRIS asli milik toko. Gambar ini tampil di halaman Kasir saat pelanggan memilih QRIS.</small>
+            </div>
+            <span class="badge ${qrisAktif ? 'badge-success' : 'badge-warning'}">${qrisAktif ? 'QRIS Aktif' : 'Belum Diatur'}</span>
+          </div>
+          ${qrisAktif ? `
+            <div class="qris-settings-preview">
+              <img src="${escapeHtml(pembayaran.qris.dataUrl)}" alt="Gambar QRIS toko" class="qris-image" />
+              <div class="qris-meta">
+                <div><strong>${escapeHtml(pembayaran.qris.namaFile || 'Gambar QRIS')}</strong></div>
+                <div>Diunggah: ${escapeHtml(formatTanggal(pembayaran.qris.diunggahPada))}</div>
+                <div>Gambar tersimpan di database lokal browser dan tetap ada setelah halaman dimuat ulang atau pengguna keluar-masuk.</div>
+              </div>
+            </div>
+            <div class="payment-settings-actions">
+              <label class="btn btn-outline" for="input-qris" style="cursor:pointer;margin:0;">
+                ${svgIcon('upload', 15)}<span>Ganti Gambar QRIS</span>
+              </label>
+              <button type="button" class="btn btn-danger" id="btn-hapus-qris">Hapus QRIS</button>
+            </div>
+          ` : `
+            <div class="payment-empty-state">
+              <div class="payment-empty-icon">${svgIcon('card', 28)}</div>
+              <strong>QRIS belum diatur</strong>
+              <p>Unggah gambar QRIS asli dari bank/e-wallet toko. Format yang didukung: JPG, JPEG, dan PNG (maks. 2 MB). Jangan gunakan QR contoh atau QR yang dibuat otomatis.</p>
+              <label class="btn btn-primary" for="input-qris" style="cursor:pointer;margin:0;">
+                ${svgIcon('upload', 15)}<span>Unggah Gambar QRIS</span>
+              </label>
+            </div>
+          `}
+          <input type="file" id="input-qris" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden />
+          <div class="banner banner-info" style="margin:14px 0 0;">
+            <span>Transaksi QRIS di kasir hanya dapat dikonfirmasi jika gambar QRIS sudah diunggah dan kasir mencentang pemeriksaan pembayaran.</span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>${editRek ? 'Edit Rekening Bank' : 'Tambah Rekening Bank'}</h2>
+              <small class="card-sub">Rekening utama akan menjadi pilihan default pada halaman Kasir.</small>
+            </div>
+          </div>
+          <form id="form-set-rekening" class="form-grid" data-rekening-id="${editRek ? editRek.id : ''}" novalidate>
+            <div class="form-error" data-form-error hidden></div>
+            <div class="form-row-2">
+              <div class="field">
+                <label for="rek-nama-bank">Nama Bank</label>
+                <input id="rek-nama-bank" class="input" required maxlength="60" placeholder="Contoh: BCA, Mandiri, BRI" value="${editRek ? escapeHtml(editRek.namaBank) : ''}" />
+              </div>
+              <div class="field">
+                <label for="rek-nomor">Nomor Rekening</label>
+                <input id="rek-nomor" class="input" required maxlength="40" inputmode="numeric" placeholder="Contoh: 1234567890" value="${editRek ? escapeHtml(editRek.nomorRekening) : ''}" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="rek-pemilik">Nama Pemilik Rekening</label>
+              <input id="rek-pemilik" class="input" required maxlength="80" placeholder="Nama sesuai buku rekening" value="${editRek ? escapeHtml(editRek.namaPemilik) : ''}" />
+            </div>
+            <label class="confirm-payment-check" for="rek-utama">
+              <input type="checkbox" id="rek-utama" ${editRek ? (editRek.utama ? 'checked' : '') : (pembayaran.rekening.length === 0 ? 'checked' : '')} />
+              <span>Jadikan rekening utama (default di kasir)</span>
+            </label>
+            <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+              ${editRek ? '<button type="button" class="btn btn-outline" id="btn-cancel-edit-rekening">Batal Edit</button>' : ''}
+              <button type="submit" class="btn btn-primary">${editRek ? 'Simpan Perubahan' : 'Tambah Rekening'}</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="card" style="margin-top:16px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Daftar Rekening Bank Toko</h2>
+            <small class="card-sub">Dapat menampung lebih dari satu rekening. Kasir dapat memilih rekening saat pembayaran transfer.</small>
+          </div>
+          <span class="badge ${pembayaran.rekening.length ? 'badge-success' : 'badge-warning'}">${pembayaran.rekening.length} Rekening</span>
+        </div>
+        ${pembayaran.rekening.length === 0 ? `
+          <div class="payment-empty-state">
+            <div class="payment-empty-icon">${svgIcon('card', 28)}</div>
+            <strong>Rekening bank belum diatur</strong>
+            <p>Tambahkan rekening bank toko melalui formulir di atas. Tanpa rekening, transaksi Transfer Bank tidak dapat diselesaikan di kasir.</p>
+          </div>
+        ` : `
+          <div class="bank-list">
+            ${pembayaran.rekening.map((r) => `
+              <div class="bank-settings-card ${r.utama ? 'utama' : ''}">
+                <div class="bank-settings-main">
+                  <div class="bank-settings-head">
+                    <strong>${escapeHtml(r.namaBank)}</strong>
+                    ${r.utama ? '<span class="badge badge-success">Utama / Default Kasir</span>' : ''}
+                  </div>
+                  <div class="bank-number">${escapeHtml(r.nomorRekening)}</div>
+                  <div class="bank-holder">a.n. ${escapeHtml(r.namaPemilik)}</div>
+                </div>
+                <div class="bank-settings-actions">
+                  <label class="bank-primary-choice">
+                    <input type="radio" name="rekening-utama" data-set-rekening-utama="${r.id}" ${r.utama ? 'checked' : ''} />
+                    <span>Pilih Utama</span>
+                  </label>
+                  <button type="button" class="btn btn-outline btn-sm" data-edit-rekening="${r.id}">Edit</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-hapus-rekening="${r.id}">Hapus</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </section>
+    ` : ''}
 
     ${activeTab === 'operasional' ? `
       <div class="settings-grid">
@@ -3871,6 +4265,8 @@ function addMenuToCart(menuId, delta) {
     if (state.cart[idx].qty > 1) state.cart[idx].qty -= 1;
     else state.cart.splice(idx, 1);
   }
+  // Perubahan item mengubah total, jadi konfirmasi pembayaran harus diperiksa ulang.
+  state.kasirPembayaranTerverifikasi = false;
   if (state.kasirMetodeBayar === 'qris' || state.kasirMetodeBayar === 'transfer') {
     const newTotal = state.cart.reduce((sum, i) => sum + i.harga * i.qty, 0);
     state.kasirUangBayar = newTotal > 0 ? String(newTotal) : '';
@@ -3878,26 +4274,151 @@ function addMenuToCart(menuId, delta) {
   render();
 }
 
+function updateKasirSubmitState() {
+  const btn = document.getElementById('btn-submit-pesanan');
+  if (!btn) return;
+  const total = state.cart.reduce((sum, i) => sum + i.harga * i.qty, 0);
+  const metode = state.kasirMetodeBayar;
+  const { qris, rekening } = getPembayaranConfig();
+  const uang = Number(state.kasirUangBayar) || 0;
+  const nama = state.kasirPelanggan.trim();
+  const kasbonSiap = Boolean(nama) && nama.toLowerCase() !== 'pelanggan umum';
+  let disabled = state.cart.length === 0;
+  if (metode === 'tunai') disabled = disabled || uang < total;
+  if (metode === 'qris') disabled = disabled || !qris || !state.kasirPembayaranTerverifikasi;
+  if (metode === 'transfer') disabled = disabled || rekening.length === 0 || !state.kasirPembayaranTerverifikasi;
+  if (metode === 'kasbon') disabled = disabled || !kasbonSiap;
+  btn.disabled = disabled;
+
+  const badge = document.getElementById('kasir-status-badge');
+  if (badge) {
+    const st = getLabelStatusBayar(paymentStatusFor(metode, total, uang, state.kasirPembayaranTerverifikasi));
+    badge.textContent = st.text;
+    badge.className = `badge ${st.cls}`;
+  }
+  const hint = document.getElementById('kasir-submit-hint');
+  if (hint) {
+    hint.textContent =
+      metode === 'kasbon'
+        ? (kasbonSiap ? 'Kasbon akan dicatat sebagai transaksi belum lunas.' : 'Isi nama pelanggan (bukan Pelanggan Umum) untuk mencatat kasbon.')
+        : metode === 'qris' && !qris
+          ? 'QRIS belum diatur oleh Pemilik. Transaksi QRIS tidak dapat diselesaikan.'
+          : metode === 'transfer' && rekening.length === 0
+            ? 'Rekening bank belum diatur oleh Pemilik. Transaksi transfer tidak dapat diselesaikan.'
+            : (metode === 'qris' || metode === 'transfer') && !state.kasirPembayaranTerverifikasi
+              ? 'Centang pemeriksaan pembayaran agar tombol konfirmasi aktif.'
+              : metode === 'tunai' && uang < total && total > 0
+                ? 'Nominal uang diterima masih kurang dari total pesanan.'
+                : 'Pembayaran dapat dikonfirmasi setelah kasir memeriksa dana diterima.';
+  }
+}
+
+/** Perbarui panel pembayaran kasir tanpa mengganti seluruh halaman. */
+function refreshKasirPaymentUI() {
+  const total = state.cart.reduce((sum, i) => sum + i.harga * i.qty, 0);
+  const uang = Number(state.kasirUangBayar) || 0;
+  const panel = elContent?.querySelector(`[data-payment-panel="${state.kasirMetodeBayar}"]`);
+
+  if (panel) {
+    const badge = panel.querySelector('.payment-detail-head .badge');
+    if (badge) {
+      const st = getLabelStatusBayar(
+        paymentStatusFor(state.kasirMetodeBayar, total, uang, state.kasirPembayaranTerverifikasi)
+      );
+      badge.textContent = st.text;
+      badge.className = `badge ${st.cls}`;
+    }
+  }
+
+  if (state.kasirMetodeBayar === 'tunai') {
+    const cashPanel = elContent?.querySelector('[data-payment-panel="tunai"]');
+    const alert = cashPanel?.querySelector('.payment-alert');
+    if (total > 0 && uang > 0 && uang < total) {
+      const node = alert || document.createElement('div');
+      node.className = 'payment-alert payment-alert-danger';
+      node.textContent = `Nominal pembayaran masih kurang ${formatRp(total - uang)}. Transaksi belum dapat diselesaikan.`;
+      if (!alert) cashPanel.appendChild(node);
+    } else if (alert) {
+      alert.remove();
+    }
+  }
+
+  if (state.kasirMetodeBayar === 'qris' || state.kasirMetodeBayar === 'transfer') {
+    const nonTunaiPanel = elContent?.querySelector(`[data-payment-panel="${state.kasirMetodeBayar}"]`);
+    const alerts = nonTunaiPanel
+      ? [...nonTunaiPanel.querySelectorAll('.payment-alert')].filter((a) => a.textContent.includes('Centang konfirmasi'))
+      : [];
+    if (!state.kasirPembayaranTerverifikasi && alerts.length === 0) {
+      const node = document.createElement('div');
+      node.className = 'payment-alert';
+      node.textContent = 'Centang konfirmasi pemeriksaan di atas agar tombol konfirmasi pembayaran aktif.';
+      nonTunaiPanel.appendChild(node);
+    } else if (state.kasirPembayaranTerverifikasi) {
+      alerts.forEach((a) => a.remove());
+    }
+  }
+
+  updateKasirSubmitState();
+}
+
 function submitKasirOrder(modeOverride = null) {
   const isKasbon = state.kasirMetodeBayar === 'kasbon';
   const modeBayar = modeOverride || (isKasbon ? 'kasbon' : 'lunas');
+  const isBayarNanti = modeBayar === 'bayar_nanti';
+  const metode = isBayarNanti ? 'belum_bayar' : state.kasirMetodeBayar;
   try {
+    const total = state.cart.reduce((sum, i) => sum + i.harga * i.qty, 0);
+    if (!isBayarNanti) {
+      if (metode === 'tunai' && (Number(state.kasirUangBayar) || 0) < total) {
+        throw new Error(`Uang diterima masih kurang ${formatRp(total - (Number(state.kasirUangBayar) || 0))}.`);
+      }
+      if (metode === 'qris') {
+        if (!getPembayaranConfig().qris) {
+          throw new Error('QRIS belum diatur. Pemilik harus mengunggah gambar QRIS di Pengaturan Pembayaran.');
+        }
+        if (!state.kasirPembayaranTerverifikasi) {
+          throw new Error('Centang konfirmasi bahwa pembayaran QRIS sudah benar-benar diterima.');
+        }
+      }
+      if (metode === 'transfer') {
+        if (getPembayaranConfig().rekening.length === 0) {
+          throw new Error('Rekening bank belum diatur. Pemilik harus menambahkan rekening di Pengaturan Pembayaran.');
+        }
+        if (!state.kasirPembayaranTerverifikasi) {
+          throw new Error('Centang konfirmasi bahwa dana transfer sudah benar-benar masuk.');
+        }
+      }
+      if (metode === 'kasbon') {
+        const nama = state.kasirPelanggan.trim();
+        if (!nama || nama.toLowerCase() === 'pelanggan umum') {
+          throw new Error('Masukkan nama pelanggan untuk mencatat kasbon/utang.');
+        }
+      }
+    }
+
     const trx = Store.buatPesanan({
       items: state.cart,
       namaPelanggan: state.kasirPelanggan,
       noHp: state.kasirNoHp,
       catatan: state.kasirCatatan,
       modeBayar,
-      metodeBayar: modeBayar === 'bayar_nanti' ? 'belum_bayar' : state.kasirMetodeBayar,
-      uangDiterima: state.kasirUangBayar,
+      metodeBayar: metode,
+      uangDiterima:
+        metode === 'qris' || metode === 'transfer'
+          ? total
+          : state.kasirUangBayar,
       petugasNama: state.session?.nama || '',
       petugasRole: state.session?.role || '',
+      pembayaranTerverifikasi: state.kasirPembayaranTerverifikasi,
+      rekeningId: Number(state.kasirRekeningId) || null,
     });
     state.cart = [];
     state.kasirPelanggan = '';
     state.kasirNoHp = '';
     state.kasirCatatan = '';
     state.kasirUangBayar = '';
+    state.kasirPembayaranTerverifikasi = false;
+    state.kasirRekeningId = '';
     showToast(
       `Pesanan ${trx.kode} masuk ke dapur (${trx.statusBayar === 'lunas' ? `Lunas · ${getLabelMetodeBayar(trx.metodeBayar)}` : trx.statusBayar === 'kasbon' ? 'Kasbon' : 'Bayar Nanti'}).`,
       'success'
@@ -4063,15 +4584,17 @@ function bindGlobalEvents() {
     if (target.id === 'btn-clear-cart') {
       state.cart = [];
       state.kasirUangBayar = '';
+      state.kasirPembayaranTerverifikasi = false;
       render();
       return;
     }
     if (target.dataset.metodeBayar) {
       state.kasirMetodeBayar = target.dataset.metodeBayar;
+      state.kasirPembayaranTerverifikasi = false;
       const totalCart = state.cart.reduce((sum, i) => sum + i.harga * i.qty, 0);
       if ((state.kasirMetodeBayar === 'qris' || state.kasirMetodeBayar === 'transfer') && totalCart > 0) {
         state.kasirUangBayar = String(totalCart);
-      } else if (state.kasirMetodeBayar === 'kasbon') {
+      } else {
         state.kasirUangBayar = '';
       }
       render();
@@ -4079,6 +4602,62 @@ function bindGlobalEvents() {
     }
     if (target.dataset.posCash !== undefined) {
       state.kasirUangBayar = String(target.dataset.posCash);
+      refreshKasirPaymentUI();
+      const lbl = document.getElementById('kasir-kembalian-text');
+      const total = state.cart.reduce((sum, i) => sum + i.harga * i.qty, 0);
+      if (lbl) {
+        const bayar = Number(target.dataset.posCash) || 0;
+        lbl.textContent = bayar >= total ? formatRp(bayar - total) : `Kurang ${formatRp(total - bayar)}`;
+        lbl.className = `kpi-value ${bayar >= total ? 'success' : 'danger'}`;
+      }
+      return;
+    }
+    if (target.dataset.copyRekening) {
+      const rek = Store.getDaftarRekening().find((r) => r.id === Number(target.dataset.copyRekening));
+      if (rek) copyTextToClipboard(rek.nomorRekening, `Nomor rekening ${rek.namaBank}`);
+      return;
+    }
+    if (target.id === 'btn-ganti-qris') {
+      if (state.session?.role !== 'pemilik') return;
+      document.getElementById('input-qris')?.click();
+      return;
+    }
+    if (target.id === 'btn-hapus-qris') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!confirm('Hapus gambar QRIS toko? Transaksi QRIS tidak dapat dilakukan sampai gambar baru diunggah.')) return;
+      try {
+        Store.hapusQris();
+        showToast('Gambar QRIS berhasil dihapus.', 'info');
+        render();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      }
+      return;
+    }
+    if (target.dataset.editRekening) {
+      if (state.session?.role !== 'pemilik') return;
+      state.editRekeningId = Number(target.dataset.editRekening);
+      render();
+      document.getElementById('form-set-rekening')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (target.dataset.hapusRekening) {
+      if (state.session?.role !== 'pemilik') return;
+      const rek = Store.getDaftarRekening().find((r) => r.id === Number(target.dataset.hapusRekening));
+      if (!rek) return;
+      if (!confirm(`Hapus rekening ${rek.namaBank} ${rek.nomorRekening}?`)) return;
+      try {
+        Store.hapusRekening(rek.id);
+        if (Number(state.editRekeningId) === rek.id) state.editRekeningId = null;
+        showToast('Rekening bank berhasil dihapus.', 'info');
+        render();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      }
+      return;
+    }
+    if (target.dataset.cancelEditRekening !== undefined || target.id === 'btn-cancel-edit-rekening') {
+      state.editRekeningId = null;
       render();
       return;
     }
@@ -4232,6 +4811,7 @@ function bindGlobalEvents() {
     }
     if (target.dataset.setTab) {
       state.pengaturanTab = target.dataset.setTab;
+      state.editRekeningId = null;
       render();
       return;
     }
@@ -4379,6 +4959,7 @@ function bindGlobalEvents() {
         const hpEl = document.getElementById('kasir-no-hp');
         if (hpEl) hpEl.value = match.noHp;
       }
+      updateKasirSubmitState();
       return;
     }
     if (t.id === 'kasir-no-hp') {
@@ -4408,6 +4989,7 @@ function bindGlobalEvents() {
           lbl.className = `kpi-value ${diff >= 0 ? 'success' : (bayarNum > 0 ? 'danger' : '')}`;
         }
       }
+      refreshKasirPaymentUI();
       return;
     }
     if (t.dataset.poQty !== undefined) {
@@ -4476,6 +5058,61 @@ function bindGlobalEvents() {
         if (qtyInput && Number(qtyInput.value) === 0) qtyInput.value = 1;
         if (nilaiInput) nilaiInput.value = Math.round(qty * (bahan.hargaBeli || 0));
       }
+      return;
+    }
+    if (t.id === 'kasir-verifikasi-bayar') {
+      state.kasirPembayaranTerverifikasi = Boolean(t.checked);
+      refreshKasirPaymentUI();
+      return;
+    }
+    if (t.dataset.paymentRekening && t.id !== 'modal-rekening-select') {
+      state.kasirRekeningId = t.value;
+      // Rekening tujuan berubah ⇒ pemeriksaan dana harus diulang.
+      state.kasirPembayaranTerverifikasi = false;
+      refreshKasirPaymentUI();
+      return;
+    }
+    if (t.dataset.setRekeningUtama) {
+      if (state.session?.role !== 'pemilik') return;
+      try {
+        Store.setRekeningUtama(t.dataset.setRekeningUtama);
+        showToast('Rekening utama berhasil diperbarui.', 'success');
+        render();
+      } catch (err) {
+        showToast(err.message, 'danger');
+      }
+      return;
+    }
+    if (t.id === 'input-qris') {
+      const file = t.files?.[0];
+      t.value = '';
+      if (!file) return;
+      if (state.session?.role !== 'pemilik') {
+        showToast('Hanya Pemilik yang dapat mengubah QRIS.', 'warning');
+        return;
+      }
+      const tipeValid = ['image/png', 'image/jpeg', 'image/jpg'].includes(String(file.type || '').toLowerCase());
+      const extValid = /\.(png|jpe?g)$/i.test(file.name || '');
+      if (!tipeValid && !extValid) {
+        showToast('Format gambar QRIS harus JPG, JPEG, atau PNG.', 'danger');
+        return;
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        showToast('Ukuran gambar QRIS maksimal 2 MB.', 'danger');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => showToast('Gagal membaca gambar QRIS. Coba file lain.', 'danger');
+      reader.onload = () => {
+        try {
+          Store.simpanQris({ dataUrl: String(reader.result || ''), namaFile: file.name });
+          showToast('Gambar QRIS berhasil disimpan.', 'success');
+          render();
+        } catch (err) {
+          showToast(err.message, 'danger');
+        }
+      };
+      reader.readAsDataURL(file);
       return;
     }
     if (t.id === 'input-import-backup') {
@@ -4595,6 +5232,34 @@ function bindGlobalEvents() {
         });
         endSubmit(form);
         showToast('Catatan kerugian berhasil disimpan.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-set-rekening') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!beginSubmit(form)) return;
+      try {
+        const payload = {
+          namaBank: document.getElementById('rek-nama-bank')?.value || '',
+          nomorRekening: document.getElementById('rek-nomor')?.value || '',
+          namaPemilik: document.getElementById('rek-pemilik')?.value || '',
+          utama: Boolean(document.getElementById('rek-utama')?.checked),
+        };
+        const editId = Number(form.dataset.rekeningId) || Number(state.editRekeningId) || 0;
+        if (editId) {
+          Store.updateRekening(editId, payload);
+          showToast('Rekening bank berhasil diperbarui.', 'success');
+        } else {
+          Store.tambahRekening(payload);
+          showToast('Rekening bank berhasil ditambahkan.', 'success');
+        }
+        state.editRekeningId = null;
+        endSubmit(form);
         render();
       } catch (err) {
         endSubmit(form);
@@ -4843,12 +5508,21 @@ function bindGlobalEvents() {
     if (form.id === 'form-bayar-tagihan') {
       try {
         const metode = document.getElementById('modal-metode-bayar')?.value || 'tunai';
+        const uangBayar =
+          form.dataset.uangBayar ?? document.getElementById('modal-uang-bayar')?.value ?? '';
+        const terverifikasi = form.dataset.pembayaranTerverifikasi === 'true';
         const trx = Store.prosesPembayaran(
           form.dataset.trxId,
-          document.getElementById('modal-uang-bayar').value,
+          uangBayar,
           'lunas',
           '',
-          metode
+          metode,
+          '',
+          {
+            pembayaranTerverifikasi: terverifikasi,
+            rekeningId: form.dataset.rekeningId || null,
+            petugasNama: state.session?.nama || '',
+          }
         );
         closeModal();
         showToast(`Pembayaran ${trx.kode} (${getLabelMetodeBayar(trx.metodeBayar)}) lunas! Kembalian: ${formatRp(trx.kembalian)}.`, 'success');

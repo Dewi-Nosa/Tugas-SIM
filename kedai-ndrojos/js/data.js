@@ -78,6 +78,16 @@ export function createDefaultPengaturan() {
       pinPemilikHash: '',
       pinKaryawanHash: '',
     },
+    pembayaran: {
+      // Gambar QRIS asli milik toko disimpan sebagai data URL di database lokal.
+      qris: {
+        dataUrl: '',
+        namaFile: '',
+        diunggahPada: null,
+      },
+      // Daftar rekening bank toko. Satu rekening ditandai `utama` sebagai default kasir.
+      rekening: [],
+    },
   };
 }
 
