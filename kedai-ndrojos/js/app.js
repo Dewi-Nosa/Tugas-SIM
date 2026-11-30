@@ -5718,13 +5718,32 @@ function startClock() {
   setInterval(tick, 15000);
 }
 
+function updateDbStatusPill() {
+  const pill = document.getElementById('db-status-pill');
+  if (!pill) return;
+  const st = Store.dbStatus;
+  if (st.connected) {
+    pill.innerHTML = `<span class="status-dot" style="background:#10b981;"></span><span>${st.syncing ? 'Menyimpan ke D1...' : 'Cloudflare D1 Terhubung'}</span>`;
+    pill.title = st.lastSyncedAt ? `Terakhir sinkron: ${formatTanggal(st.lastSyncedAt)}` : 'Database Cloudflare D1 aktif';
+  } else {
+    pill.innerHTML = `<span class="status-dot" style="background:#f59e0b;"></span><span>Mode Lokal (Offline)</span>`;
+    pill.title = st.error || 'Menyimpan data di browser lokal (localStorage)';
+  }
+}
+
 // ── Boot ──────────────────────────────────────────────────────────────────────
 Store.load();
 Store.clearSession();
 state.session = null;
+Store.onDbStatusChange(updateDbStatusPill);
 bindLoginEvents();
 bindGlobalEvents();
 startClock();
+updateDbStatusPill();
 render();
+Store.initRemoteSync().then((updated) => {
+  updateDbStatusPill();
+  if (updated) render();
+});
 fetchRealtimeWeather();
 setInterval(fetchRealtimeWeather, 15 * 60 * 1000);

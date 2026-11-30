@@ -15,7 +15,7 @@ python -m http.server 8123
 
 ## 🧩 Modul & Integrasi Data (Single Source of Truth)
 
-Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiNdrojosSimV1'` di `localStorage`), serta sesi login tersimpan lokal di `SESSION_STORAGE_KEY = 'kedaiNdrojosSessionV1'`:
+Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiNdrojosSimV1'` di `localStorage`) yang otomatis tersinkron ke **Cloudflare D1** lewat `_worker.js` (`/api/health` dan `/api/state`, dengan binding `env.DB`) saat dijalankan di Cloudflare Pages, serta sesi login tersimpan lokal di `SESSION_STORAGE_KEY = 'kedaiNdrojosSessionV1'`:
 
 0. **Halaman Login (Karyawan & Pemilik)** — Halaman awal saat membuka web hanya berisi **username** dan **kata sandi**. Peran ditentukan dari akun yang masuk. Kata sandi awal untuk akun bawaan (`pemilik`, `kasir`, `dapur`) adalah `123456` dan dapat diubah melalui menu **Pengaturan → Sesi Saya → Ubah Kata Sandi**.
 1. **Dashboard** — Ringkasan pemasukan hari ini, laba/rugi bersih total (khusus Pemilik atau bila diizinkan), antrean dapur aktif, kasbon belum lunas, grafik 7 hari, dan peringatan stok minimum.
@@ -32,9 +32,11 @@ Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiN
 ```
 kedai-ndrojos/
 ├── index.html      # Kerangka halaman SPA responsif
+├── _worker.js      # Worker Cloudflare Pages (API /api/health & /api/state ke D1 env.DB)
+├── schema.sql      # Skema tabel SQL Cloudflare D1 (Single Source of Truth)
 ├── css/style.css   # Tema & tata letak responsif (laptop & HP)
 ├── js/data.js      # Struktur menu yang disepakati + data awal
-├── js/store.js     # State manager & logika integrasi terpusat
+├── js/store.js     # State manager & sinkronisasi terpusat (D1 + fallback localStorage)
 ├── js/app.js       # Renderer modul & handler interaksi UI
 └── README.md       # Dokumentasi modul web
 ```

@@ -189,12 +189,36 @@ class KedaiStore {
   constructor() {
     this.data = null;
     this.listeners = new Set();
+    this.dbListeners = new Set();
     this._persisted = null;
+    this._syncQueue = Promise.resolve();
+    this.dbStatus = {
+      mode: 'local', // 'local' | 'd1'
+      connected: false,
+      syncing: false,
+      lastSyncedAt: null,
+      error: null,
+    };
   }
 
   subscribe(fn) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  onDbStatusChange(fn) {
+    this.dbListeners.add(fn);
+    return () => this.dbListeners.delete(fn);
+  }
+
+  _emitDbStatus() {
+    for (const fn of this.dbListeners) {
+      try {
+        fn(this.dbStatus);
+      } catch (err) {
+        console.error('DB status listener error:', err);
+      }
+    }
   }
 
   _emit() {
@@ -208,26 +232,44 @@ class KedaiStore {
   }
 
   load() {
+    let rawData = null;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        this.data = JSON.parse(raw);
-      } else {
-        this.data = createInitialDatabase();
-        this.save(false);
+        rawData = JSON.parse(raw);
       }
     } catch {
-      this.data = createInitialDatabase();
+      rawData = null;
     }
 
+    const hadLocal = Boolean(rawData);
+    this.data = this._normalizeData(rawData || createInitialDatabase());
+    if (!hadLocal) {
+      this._persistLocal();
+    } else {
+      this._persisted = JSON.stringify(this.data);
+    }
+    return this.data;
+  }
+
+  _persistLocal() {
+    const serialized = JSON.stringify(this.data);
+    localStorage.setItem(STORAGE_KEY, serialized);
+    this._persisted = serialized;
+  }
+
+  _normalizeData(input) {
+    const data = input && typeof input === 'object' ? input : createInitialDatabase();
     const template = createInitialDatabase();
     for (const key of Object.keys(template)) {
-      if (!(key in this.data)) {
-        this.data[key] = template[key];
+      if (!(key in data)) {
+        data[key] = template[key];
       }
     }
 
-    // Normalisasi struktur baru untuk data lama di localStorage
+    this.data = data;
+
+    // Normalisasi struktur baru untuk data lama di localStorage / D1
     this.data.meta = this.data.meta || {};
     if (typeof this.data.meta.saldoAwalKas !== 'number') {
       // Modal awal agar saldo kas tidak negatif saat pertama kali dipakai.
@@ -354,16 +396,14 @@ class KedaiStore {
     }));
 
     bersihkanTeksAplikasi(this.data);
-
-    this._persisted = JSON.stringify(this.data);
-    return this.data;
+    const normalized = this.data;
+    this._persisted = JSON.stringify(normalized);
+    return normalized;
   }
 
-  save(emit = true) {
+  save(emit = true, syncRemote = true) {
     try {
-      const serialized = JSON.stringify(this.data);
-      localStorage.setItem(STORAGE_KEY, serialized);
-      this._persisted = serialized;
+      this._persistLocal();
     } catch (err) {
       // Rollback penuh ke kondisi terakhir yang berhasil disimpan.
       if (this._persisted) {
@@ -378,7 +418,116 @@ class KedaiStore {
         'Gagal menyimpan data ke penyimpanan lokal. Seluruh perubahan dibatalkan agar data tidak korup.'
       );
     }
+    if (syncRemote && this.dbStatus.connected) {
+      this._scheduleRemoteSync();
+    }
     if (emit) this._emit();
+  }
+
+  async initRemoteSync() {
+    if (typeof fetch !== 'function') return false;
+    try {
+      const healthRes = await fetch('./api/health', { cache: 'no-store' });
+      const contentType = healthRes.headers.get('content-type') || '';
+      if (!healthRes.ok || !contentType.includes('application/json')) {
+        this.dbStatus = { mode: 'local', connected: false, syncing: false, lastSyncedAt: null, error: null };
+        this._emitDbStatus();
+        return false;
+      }
+      const health = await healthRes.json();
+      if (!health?.connected) {
+        this.dbStatus = { mode: 'local', connected: false, syncing: false, lastSyncedAt: null, error: health?.error || null };
+        this._emitDbStatus();
+        return false;
+      }
+
+      this.dbStatus = { mode: 'd1', connected: true, syncing: true, lastSyncedAt: null, error: null };
+      this._emitDbStatus();
+
+      const stateRes = await fetch('./api/state', { cache: 'no-store' });
+      const stateJson = await stateRes.json();
+      if (!stateRes.ok || !stateJson?.ok) {
+        throw new Error(stateJson?.error || 'Gagal membaca data dari D1.');
+      }
+
+      if (!stateJson.initialized || !stateJson.data) {
+        // Database D1 masih kosong -> unggah data awal (seed) ke D1
+        await this._pushStateToRemote(this.data);
+        this.dbStatus = {
+          mode: 'd1',
+          connected: true,
+          syncing: false,
+          lastSyncedAt: new Date().toISOString(),
+          error: null,
+        };
+        this._emitDbStatus();
+        return false;
+      }
+
+      this.data = this._normalizeData(stateJson.data);
+      this._persistLocal();
+      this.dbStatus = {
+        mode: 'd1',
+        connected: true,
+        syncing: false,
+        lastSyncedAt: new Date().toISOString(),
+        error: null,
+      };
+      this._emitDbStatus();
+      this._emit();
+      return true;
+    } catch (err) {
+      this.dbStatus = {
+        mode: this.dbStatus.connected ? 'd1' : 'local',
+        connected: false,
+        syncing: false,
+        lastSyncedAt: this.dbStatus.lastSyncedAt,
+        error: err?.message || 'Koneksi D1 belum tersedia',
+      };
+      this._emitDbStatus();
+      return false;
+    }
+  }
+
+  async _pushStateToRemote(snapshot) {
+    const res = await fetch('./api/state', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: snapshot }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.ok) {
+      throw new Error(json?.error || `Gagal sinkron ke D1 (HTTP ${res.status})`);
+    }
+    return json;
+  }
+
+  _scheduleRemoteSync() {
+    const snapshot = JSON.parse(JSON.stringify(this.data));
+    this.dbStatus = { ...this.dbStatus, syncing: true, error: null };
+    this._emitDbStatus();
+
+    this._syncQueue = this._syncQueue
+      .then(async () => {
+        await this._pushStateToRemote(snapshot);
+        this.dbStatus = {
+          mode: 'd1',
+          connected: true,
+          syncing: false,
+          lastSyncedAt: new Date().toISOString(),
+          error: null,
+        };
+        this._emitDbStatus();
+      })
+      .catch((err) => {
+        console.error('D1 sync error:', err);
+        this.dbStatus = {
+          ...this.dbStatus,
+          syncing: false,
+          error: err?.message || 'Gagal sinkron ke D1',
+        };
+        this._emitDbStatus();
+      });
   }
 
   resetDataAwal() {
