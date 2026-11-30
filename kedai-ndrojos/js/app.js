@@ -18,7 +18,7 @@ const VIEW_META = {
     subtitle: 'Pantau pesanan masuk agar tidak ada makanan yang terlewat saat ramai',
   },
   stok: {
-    title: 'Stok & Stock Opname',
+    title: 'Manajemen Stok',
     subtitle: 'Pantau persediaan real-time, pemakaian produksi, opname, dan notifikasi minimum',
   },
   scm: {
@@ -3725,7 +3725,7 @@ function getRolePermissionSummary(role) {
     return 'Akses penuh ke seluruh modul: Dashboard (termasuk Laba/Rugi), Kasir, Utang, Antrean Dapur, Stok, Supplier, Keuangan, Laporan, dan Pengaturan Sistem.';
   }
   const akses = Store.data?.pengaturan?.aksesKaryawan || {};
-  const list = ['Dashboard Operasional', 'Kasir & Pesanan', 'Utang Pelanggan', 'Antrean Dapur', 'Stok & Opname'];
+  const list = ['Dashboard Operasional', 'Kasir & Pesanan', 'Utang Pelanggan', 'Antrean Dapur', 'Manajemen Stok'];
   if (akses.izinkanScm) list.push('Supplier & Pembelian');
   if (akses.izinkanKeuangan) list.push('Keuangan');
   if (akses.izinkanLaporan) list.push('Laporan');
