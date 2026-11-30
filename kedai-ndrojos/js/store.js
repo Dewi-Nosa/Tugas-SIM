@@ -2385,7 +2385,7 @@ class KedaiStore {
 
   // ── Autentikasi, Sesi & Hak Akses (Karyawan & Pemilik) ─────────────────────
 
-  // Jadwal akses: Pemilik bebas kapan saja, karyawan (kasir & dapur) hanya jam kerja.
+  // Jadwal akses: Pemilik bebas kapan saja, karyawan hanya jam kerja.
   JAM_KERJA_AWAL = 9;
   JAM_KERJA_AKHIR = 22; // Akses berhenti tepat pada pukul 22.00
   LABEL_JAM_KERJA = '09.00–22.00';
@@ -2398,7 +2398,7 @@ class KedaiStore {
     }
     return {
       diizinkan: false,
-      alasan: `Akses akun karyawan hanya tersedia pada jam kerja ${this.LABEL_JAM_KERJA}. Silakan masuk kembali pada jam kerja.`,
+      alasan: `Karyawan hanya dapat mengakses website pada jam kerja ${this.LABEL_JAM_KERJA}. Silakan masuk kembali pada jam kerja.`,
     };
   }
 
@@ -2440,7 +2440,7 @@ class KedaiStore {
         return null;
       }
 
-      // Karyawan (kasir & dapur) hanya boleh memakai sesi di dalam jam kerja.
+      // Karyawan hanya boleh memakai sesi di dalam jam kerja.
       if (!this.cekAksesWaktu(akun, new Date()).diizinkan) {
         this.clearSession();
         return null;

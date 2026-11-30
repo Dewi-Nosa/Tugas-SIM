@@ -302,7 +302,7 @@ function updateShellSessionUI() {
       <div class="user-avatar ${role}">${escapeHtml(getInitials(session.nama))}</div>
       <div class="sidebar-user-meta">
         <div class="sidebar-user-name">${escapeHtml(session.nama)}</div>
-        <div class="sidebar-user-role" title="${escapeHtml(infoAkses)}">${escapeHtml(roleLabel)} · ${escapeHtml(session.shift || 'Reguler')} · ${escapeHtml(infoAkses)}</div>
+        <div class="sidebar-user-role" title="${escapeHtml(infoAkses)}">${escapeHtml(roleLabel)} · ${escapeHtml(infoAkses)}</div>
       </div>
     `;
   }
@@ -3760,6 +3760,10 @@ function renderLoginScreen() {
             <span>Masuk</span>
           </button>
         </form>
+
+        <div class="login-perm-box">
+          <span>⚠️ Karyawan hanya dapat mengakses website pada jam kerja <strong>${Store.LABEL_JAM_KERJA}</strong>.</span>
+        </div>
       </div>
     </div>
   `;
@@ -3789,15 +3793,9 @@ function showAkunModal(akunId = null) {
           <input id="ak-username" class="input" required value="${escapeHtml(existing?.username || '')}" placeholder="contoh: kasir-sore" />
         </div>
       </div>
-      <div class="form-row-2">
-        <div class="field">
-          <label for="ak-jabatan">Jabatan / Bagian</label>
-          <input id="ak-jabatan" class="input" value="${escapeHtml(existing?.jabatan || '')}" placeholder="Kasir / Dapur / Pemilik Usaha" />
-        </div>
-        <div class="field">
-          <label for="ak-shift">Shift Kerja</label>
-          <input id="ak-shift" class="input" value="${escapeHtml(existing?.shift || 'Pagi (09:00–16:00)')}" placeholder="Pagi / Sore / Full Day" />
-        </div>
+      <div class="field">
+        <label for="ak-jabatan">Jabatan / Bagian</label>
+        <input id="ak-jabatan" class="input" value="${escapeHtml(existing?.jabatan || '')}" placeholder="Kasir / Dapur / Pemilik Usaha" />
       </div>
       <div class="field">
         <label for="ak-password">${isEdit ? 'Kata Sandi Baru (kosongkan jika tidak diubah)' : 'Kata Sandi'}</label>
@@ -3831,7 +3829,7 @@ function renderPengaturan() {
   const pembayaran = Store.getPembayaranConfig();
   const qrisAktif = Boolean(pembayaran.qris?.dataUrl);
   const editRek = pembayaran.rekening.find((r) => r.id === Number(state.editRekeningId)) || null;
-  const session = state.session || { nama: 'Pengguna', role: 'karyawan', jabatan: '-', shift: '-' };
+  const session = state.session || { nama: 'Pengguna', role: 'karyawan', jabatan: '-' };
   const isPemilik = session.role === 'pemilik';
   const activeTab = isPemilik
     ? state.pengaturanTab
@@ -3889,7 +3887,7 @@ function renderPengaturan() {
               <span class="role-pill ${session.role}">${escapeHtml(getRoleLabel(session.role))}</span>
             </div>
             <div style="font-size:0.84rem;color:var(--text-muted);margin-top:2px;">
-              ${escapeHtml(session.jabatan || '-')} · Shift: ${escapeHtml(session.shift || '-')}
+              ${escapeHtml(session.jabatan || '-')}
             </div>
             <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">
               Masuk pada: ${escapeHtml(formatTanggal(session.loginAt))}
@@ -4314,7 +4312,7 @@ function renderPengaturan() {
                     <span class="badge ${a.aktif ? 'badge-success' : 'badge-muted'}">${a.aktif ? 'Aktif' : 'Nonaktif'}</span>
                   </div>
                   <div style="font-size:0.8rem;color:var(--text-muted);">
-                    @${escapeHtml(a.username)} · ${escapeHtml(a.jabatan)} · Shift: ${escapeHtml(a.shift)}
+                    @${escapeHtml(a.username)} · ${escapeHtml(a.jabatan)}
                   </div>
                 </div>
               </div>
@@ -6000,7 +5998,6 @@ function bindGlobalEvents() {
           role: document.getElementById('ak-role').value,
           username: document.getElementById('ak-username').value,
           jabatan: document.getElementById('ak-jabatan').value,
-          shift: document.getElementById('ak-shift').value,
           aktif: document.getElementById('ak-aktif').checked,
           password: document.getElementById('ak-password')?.value || '',
         });
@@ -6016,7 +6013,7 @@ function bindGlobalEvents() {
   });
 }
 
-// Akun karyawan (kasir & dapur) otomatis keluar di luar jam kerja; Pemilik tidak terkena.
+// Akun karyawan otomatis keluar di luar jam kerja; Pemilik tidak terkena.
 function enforceJamKerja() {
   if (!state.session || state.session.role === 'pemilik') return;
   if (!Store.getSession()) {
