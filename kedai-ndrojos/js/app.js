@@ -86,11 +86,11 @@ const state = {
 function svgIcon(name, size = 16) {
   const s = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"`;
   const icons = {
-    sun: `<svg ${s}><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
-    'cloud-sun': `<svg ${s}><path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/></svg>`,
-    cloud: `<svg ${s}><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
-    rain: `<svg ${s}><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/></svg>`,
-    storm: `<svg ${s}><path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/></svg>`,
+    sun: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="#fef3c7"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
+    'cloud-sun': `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v2" stroke="#f59e0b"/><path d="m4.93 4.93 1.41 1.41" stroke="#f59e0b"/><path d="M20 12h2" stroke="#f59e0b"/><path d="m19.07 4.93-1.41 1.41" stroke="#f59e0b"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128" stroke="#f59e0b" fill="#fef3c7"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z" stroke="#64748b" fill="#f1f5f9"/></svg>`,
+    cloud: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="#e2e8f0" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
+    rain: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" stroke="#64748b" fill="#e2e8f0"/><path d="M16 14v6" stroke="#0284c7"/><path d="M8 14v6" stroke="#0284c7"/><path d="M12 16v6" stroke="#0284c7"/></svg>`,
+    storm: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973" stroke="#475569" fill="#cbd5e1"/><path d="m13 12-3 5h4l-3 5" stroke="#eab308"/></svg>`,
     bell: `<svg ${s}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
     refresh: `<svg ${s}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
     lightbulb: `<svg ${s}><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>`,
@@ -427,9 +427,13 @@ function updateTopbarWeather() {
   const textEl = document.getElementById('topbar-weather-text');
   const wrapEl = document.getElementById('topbar-weather');
   const w = state.weather;
+  const weatherClass = `weather-${w.iconKey || 'cloud'}`;
   if (iconEl) iconEl.innerHTML = svgIcon(w.iconKey, 15);
   if (textEl) textEl.textContent = w.temp !== null ? `${w.temp}°C` : '--°C';
-  if (wrapEl) wrapEl.title = `${w.locationName} · ${w.label}`;
+  if (wrapEl) {
+    wrapEl.className = `topbar-chip ${weatherClass}`;
+    wrapEl.title = `${w.locationName} · ${w.label}`;
+  }
 }
 
 function updateBadges() {
@@ -1892,7 +1896,7 @@ function renderDashboard() {
       <div class="weather-card">
         <div class="weather-head">
           <div class="weather-main">
-            <div class="weather-icon" aria-hidden="true">${svgIcon(w.iconKey, 26)}</div>
+            <div class="weather-icon weather-${escapeHtml(w.iconKey || 'cloud')}" aria-hidden="true">${svgIcon(w.iconKey, 26)}</div>
             <div>
               <div class="weather-loc">
                 <span>Sleman, D.I. Yogyakarta</span>
