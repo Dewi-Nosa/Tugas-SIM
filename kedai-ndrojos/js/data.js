@@ -243,6 +243,7 @@ export function createInitialDatabase() {
       namaKedai: 'Kedai Ndrojos',
       versi: '2.1.0',
       lastStrukNo: 3,
+      saldoAwalKas: 500000,
     },
     menu: MENU_SEED.map((m) => ({
       ...m,

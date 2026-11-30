@@ -2,6 +2,15 @@ import { STORAGE_KEY, createInitialDatabase } from './data.js';
 
 export const roundQty = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+/** Status stok tunggal agar badge & notifikasi selalu konsisten. */
+export function getStatusStok(jumlah, minStok) {
+  const qty = roundQty(jumlah);
+  const min = roundQty(minStok);
+  if (qty <= 0) return { key: 'habis', label: 'Habis', cls: 'badge-danger' };
+  if (qty <= min) return { key: 'menipis', label: 'Menipis', cls: 'badge-warning' };
+  return { key: 'aman', label: 'Aman', cls: 'badge-success' };
+}
+
 export function formatRp(angka) {
   const n = Math.round(Number(angka) || 0);
   const abs = Math.abs(n).toLocaleString('id-ID');
@@ -61,6 +70,7 @@ class KedaiStore {
   constructor() {
     this.data = null;
     this.listeners = new Set();
+    this._persisted = null;
   }
 
   subscribe(fn) {
@@ -99,6 +109,11 @@ class KedaiStore {
     }
 
     // Normalisasi struktur baru untuk data lama di localStorage
+    this.data.meta = this.data.meta || {};
+    if (typeof this.data.meta.saldoAwalKas !== 'number') {
+      // Modal awal dummy agar saldo kas tidak negatif saat pertama kali dipakai.
+      this.data.meta.saldoAwalKas = 500000;
+    }
     this.data.menu = (this.data.menu || []).map((m) => ({
       ...m,
       jenis: m.jenis || (m.kategori === 'Minuman' ? 'Minuman' : 'Makanan'),
@@ -129,11 +144,29 @@ class KedaiStore {
       };
     });
 
+    this._persisted = JSON.stringify(this.data);
     return this.data;
   }
 
   save(emit = true) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    try {
+      const serialized = JSON.stringify(this.data);
+      localStorage.setItem(STORAGE_KEY, serialized);
+      this._persisted = serialized;
+    } catch (err) {
+      // Rollback penuh ke kondisi terakhir yang berhasil disimpan.
+      if (this._persisted) {
+        try {
+          this.data = JSON.parse(this._persisted);
+        } catch {
+          /* biarkan data lama jika snapshot rusak */
+        }
+      }
+      if (emit) this._emit();
+      throw new Error(
+        'Gagal menyimpan data ke penyimpanan lokal. Seluruh perubahan dibatalkan agar data tidak korup.'
+      );
+    }
     if (emit) this._emit();
   }
 
@@ -147,16 +180,28 @@ class KedaiStore {
 
   getNotifikasiStok() {
     return this.data.stok
-      .filter((s) => roundQty(s.jumlah) <= roundQty(s.minStok))
+      .filter((s) => roundQty(s.jumlah) <= roundQty(s.minStok) || roundQty(s.jumlah) <= 0)
       .sort((a, b) => (a.jumlah - a.minStok) - (b.jumlah - b.minStok));
   }
 
+  /** Saldo kas = modal awal + pemasukan lunas/pelunasan - pengeluaran. */
+  getSaldoKas() {
+    const modalAwal = Number(this.data?.meta?.saldoAwalKas) || 0;
+    const arus = this.data.arusKas.reduce(
+      (sum, a) => sum + (a.tipe === 'pemasukan' ? Number(a.jumlah) || 0 : -(Number(a.jumlah) || 0)),
+      0
+    );
+    return Math.round(modalAwal + arus);
+  }
+
   getPesananDapurAktif() {
-    return this.data.transaksi.filter((t) => t.statusDapur !== 'selesai');
+    return this.data.transaksi.filter((t) => ['antrean', 'dimasak', 'siap'].includes(t.statusDapur));
   }
 
   getPesananBelumBayar() {
-    return this.data.transaksi.filter((t) => t.statusBayar === 'belum_bayar');
+    return this.data.transaksi.filter(
+      (t) => t.statusBayar === 'belum_bayar' && t.statusDapur !== 'dibatalkan'
+    );
   }
 
   getPelangganList() {
@@ -376,9 +421,20 @@ class KedaiStore {
   hapusMenu(menuId) {
     const idx = this.data.menu.findIndex((x) => x.id === Number(menuId));
     if (idx < 0) throw new Error('Menu tidak ditemukan.');
-    const [removed] = this.data.menu.splice(idx, 1);
+    const menu = this.data.menu[idx];
+    const pesananAktif = this.data.transaksi.find(
+      (t) =>
+        ['antrean', 'dimasak', 'siap'].includes(t.statusDapur) &&
+        (t.items || []).some((it) => Number(it.id) === Number(menuId))
+    );
+    if (pesananAktif) {
+      throw new Error(
+        `Menu "${menu.nama}" masih dipakai pesanan aktif ${pesananAktif.kode}. Selesaikan atau batalkan pesanan itu dulu.`
+      );
+    }
+    this.data.menu.splice(idx, 1);
     this.save();
-    return removed;
+    return menu;
   }
 
   // ── Commands: Kasir & Dapur (FR-01 & CRM) ───────────────────────────────────
@@ -422,6 +478,9 @@ class KedaiStore {
       throw new Error(`Uang dibayar (${formatRp(bayarNum)}) kurang dari total (${formatRp(total)}).`);
     }
 
+    // Validasi stok SEBELUM data pesanan diubah agar tidak ada deduksi ganda/parsial.
+    this._validasiStokPesanan(normalizedItems);
+
     this.data.meta.lastStrukNo += 1;
     const id = this.data.meta.lastStrukNo;
     const kode = padCode('TRX', id);
@@ -457,7 +516,7 @@ class KedaiStore {
       statusDapur: 'antrean',
       statusBayar,
       metodeBayar: metodeFinal,
-      stokDipotong: true,
+      stokDipotong: false,
     };
 
     this.data.transaksi.unshift(trx);
@@ -540,25 +599,48 @@ class KedaiStore {
     return trx;
   }
 
-  _potongStokPesanan(trx) {
-    const kebutuhanBahan = new Map();
-    for (const item of trx.items) {
-      const menuDef = this.data.menu.find((m) => m.id === item.id);
+  _hitungKebutuhanBahan(items) {
+    const kebutuhan = new Map();
+    for (const item of items || []) {
+      const menuDef = this.data.menu.find((m) => m.id === Number(item.id));
       if (!menuDef || !Array.isArray(menuDef.stokBahan)) continue;
       for (const namaBahan of menuDef.stokBahan) {
         const stokItem = this.data.stok.find((s) => s.nama === namaBahan);
         if (!stokItem) continue;
         const porsi = Number(stokItem.pemakaianPerPorsi) || 0.1;
-        const delta = roundQty(porsi * item.qty);
-        kebutuhanBahan.set(stokItem.id, roundQty((kebutuhanBahan.get(stokItem.id) || 0) + delta));
+        const delta = roundQty(porsi * (Number(item.qty) || 0));
+        if (delta <= 0) continue;
+        kebutuhan.set(stokItem.id, roundQty((kebutuhan.get(stokItem.id) || 0) + delta));
       }
     }
+    return kebutuhan;
+  }
 
-    for (const [bahanId, delta] of kebutuhanBahan.entries()) {
+  _validasiStokPesanan(items) {
+    const kebutuhan = this._hitungKebutuhanBahan(items);
+    for (const [bahanId, delta] of kebutuhan.entries()) {
+      const s = this.data.stok.find((x) => x.id === bahanId);
+      if (!s) continue;
+      const tersedia = roundQty(s.jumlah);
+      if (tersedia < delta) {
+        throw new Error(
+          `Stok ${s.nama} tidak cukup: tersedia ${tersedia} ${s.satuan}, dibutuhkan ${delta} ${s.satuan}. Stok tidak boleh minus.`
+        );
+      }
+    }
+  }
+
+  _potongStokPesanan(trx) {
+    if (!trx || trx.stokDipotong) return;
+    // Pastikan semua bahan cukup dulu, baru potong, supaya tidak ada deduksi parsial.
+    this._validasiStokPesanan(trx.items || []);
+    const kebutuhan = this._hitungKebutuhanBahan(trx.items || []);
+
+    for (const [bahanId, delta] of kebutuhan.entries()) {
       const s = this.data.stok.find((x) => x.id === bahanId);
       if (!s || delta <= 0) continue;
       const sebelum = roundQty(s.jumlah);
-      const sesudah = roundQty(Math.max(0, sebelum - delta));
+      const sesudah = roundQty(sebelum - delta);
       s.jumlah = sesudah;
       this.data.mutasiStok.unshift({
         id: nextId(this.data.mutasiStok),
@@ -572,11 +654,40 @@ class KedaiStore {
         keterangan: `Pemakaian pesanan ${trx.kode}`,
       });
     }
+    trx.stokDipotong = true;
+  }
+
+  _kembalikanStokPesanan(trx) {
+    if (!trx || !trx.stokDipotong) return;
+    const kebutuhan = this._hitungKebutuhanBahan(trx.items || []);
+    const tanggal = new Date().toISOString();
+    for (const [bahanId, delta] of kebutuhan.entries()) {
+      const s = this.data.stok.find((x) => x.id === bahanId);
+      if (!s || delta <= 0) continue;
+      const sebelum = roundQty(s.jumlah);
+      const sesudah = roundQty(sebelum + delta);
+      s.jumlah = sesudah;
+      this.data.mutasiStok.unshift({
+        id: nextId(this.data.mutasiStok),
+        tanggal,
+        bahanId: s.id,
+        namaBahan: s.nama,
+        tipe: 'pembatalan',
+        perubahan: roundQty(sesudah - sebelum),
+        stokSebelum: sebelum,
+        stokSesudah: sesudah,
+        keterangan: `Pengembalian stok pesanan ${trx.kode} (batal sebelum dimasak)`,
+      });
+    }
+    trx.stokDipotong = false;
   }
 
   prosesPembayaran(trxId, uangDiterima, modeBayar = 'lunas', namaKasbon = '', metodeBayar = 'tunai', noHp = '') {
     const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
     if (!trx) throw new Error('Transaksi tidak ditemukan.');
+    if (trx.statusDapur === 'dibatalkan') {
+      throw new Error('Pesanan sudah dibatalkan; pembayaran tidak dapat diproses.');
+    }
     if (trx.statusBayar === 'lunas') throw new Error('Transaksi ini sudah lunas.');
 
     const tanggal = new Date().toISOString();
@@ -628,9 +739,6 @@ class KedaiStore {
     trx.metodeBayar = metodeFinal;
     trx.bayar = bayarNum;
     trx.kembalian = bayarNum - trx.total;
-    if (trx.statusDapur === 'siap') {
-      trx.statusDapur = 'selesai';
-    }
 
     this.data.arusKas.unshift({
       id: nextId(this.data.arusKas),
@@ -647,11 +755,84 @@ class KedaiStore {
   }
 
   ubahStatusDapur(trxId, statusBaru) {
-    const allowed = ['antrean', 'dimasak', 'siap', 'selesai'];
-    if (!allowed.includes(statusBaru)) throw new Error('Status dapur tidak valid.');
     const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
     if (!trx) throw new Error('Pesanan tidak ditemukan.');
+
+    const label = {
+      antrean: 'Menunggu',
+      dimasak: 'Diproses',
+      siap: 'Diproses',
+      selesai: 'Selesai',
+      dibatalkan: 'Dibatalkan',
+    };
+    const nextMap = { antrean: 'dimasak', dimasak: 'selesai', siap: 'selesai' };
+    const current = trx.statusDapur;
+
+    if (current === 'selesai') {
+      throw new Error(`Pesanan ${trx.kode} sudah Selesai dan tidak bisa diubah lagi.`);
+    }
+    if (current === 'dibatalkan') {
+      throw new Error(`Pesanan ${trx.kode} sudah Dibatalkan dan tidak bisa diproses lagi.`);
+    }
+    const expected = nextMap[current];
+    if (!expected) {
+      throw new Error(`Status dapur "${current}" tidak dikenali.`);
+    }
+    if (statusBaru !== expected) {
+      throw new Error(
+        `Status tidak boleh dilompati. Dari "${label[current] || current}" hanya bisa ke "${label[expected]}".`
+      );
+    }
+
     trx.statusDapur = statusBaru;
+    trx[`waktu_${statusBaru}`] = new Date().toISOString();
+    this.save();
+    return trx;
+  }
+
+  batalkanPesanan(trxId, { alasan = '', sudahDimasak = false } = {}) {
+    const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
+    if (!trx) throw new Error('Pesanan tidak ditemukan.');
+    if (trx.statusDapur === 'selesai') {
+      throw new Error(`Pesanan ${trx.kode} sudah Selesai dan tidak bisa dibatalkan.`);
+    }
+    if (trx.statusDapur === 'dibatalkan') {
+      throw new Error(`Pesanan ${trx.kode} sudah dibatalkan sebelumnya.`);
+    }
+
+    const alasanClean = (alasan || '').trim();
+    if (!alasanClean) throw new Error('Alasan pembatalan wajib diisi.');
+
+    // Pesanan yang sudah masuk dapur tidak boleh dianggap "belum dimasak".
+    const sudahMasukDapur = ['dimasak', 'siap'].includes(trx.statusDapur);
+    const batalSetelahMasak = Boolean(sudahDimasak) || sudahMasukDapur;
+
+    if (!batalSetelahMasak) {
+      // Batal sebelum dimasak: bahan yang sudah terlanjur dipotong dikembalikan sekali saja.
+      this._kembalikanStokPesanan(trx);
+      trx.stokKembali = true;
+      trx.jenisBatal = 'sebelum_dimask';
+    } else {
+      // Sudah dimasak / bahan rusak: stok TIDAK dikembalikan.
+      trx.stokKembali = false;
+      trx.jenisBatal = 'setelah_dimask';
+    }
+
+    trx.statusDapur = 'dibatalkan';
+    trx.alasanBatal = alasanClean;
+    trx.tanggalBatal = new Date().toISOString();
+
+    // Jika pesanan dicatat sebagai kasbon, sisa utangnya ikut dibatalkan agar tidak menagih pesanan yang batal.
+    const utangTerkait = this.data.utang.find((u) => u.trxId === trx.id && !u.lunas);
+    if (utangTerkait) {
+      utangTerkait.sisa = 0;
+      utangTerkait.lunas = true;
+      utangTerkait.tanggalLunas = trx.tanggalBatal;
+      utangTerkait.dibatalkan = true;
+      utangTerkait.catatan = `${utangTerkait.catatan || ''}${utangTerkait.catatan ? ' | ' : ''}Dibatalkan: ${alasanClean}`;
+      trx.utangDibatalkan = true;
+    }
+
     this.save();
     return trx;
   }
@@ -661,18 +842,48 @@ class KedaiStore {
   tambahBahan({ nama, satuan, jumlah, minStok, hargaBeli, pemakaianPerPorsi = 0.1 }) {
     const namaClean = (nama || '').trim();
     if (!namaClean) throw new Error('Nama bahan tidak boleh kosong.');
+    const satuanClean = (satuan || '').trim();
+    if (!satuanClean) throw new Error('Satuan bahan wajib diisi.');
     if (this.data.stok.some((s) => s.nama.toLowerCase() === namaClean.toLowerCase())) {
       throw new Error(`Bahan "${namaClean}" sudah ada di daftar stok.`);
     }
-    const jumlahAwal = roundQty(Math.max(0, Number(jumlah) || 0));
-    const min = roundQty(Math.max(0, Number(minStok) || 0));
-    const harga = Math.max(0, Number(hargaBeli) || 0);
-    const porsi = roundQty(Math.max(0.01, Number(pemakaianPerPorsi) || 0.1));
+
+    const rawJumlah = String(jumlah ?? '').trim();
+    if (!rawJumlah) throw new Error('Stok awal wajib diisi.');
+    const jumlahNum = Number(rawJumlah);
+    if (!Number.isFinite(jumlahNum) || jumlahNum <= 0) {
+      throw new Error('Stok awal harus berupa angka lebih dari 0 (tidak boleh kosong/negatif).');
+    }
+    const jumlahAwal = roundQty(jumlahNum);
+
+    const rawMin = String(minStok ?? '').trim();
+    if (!rawMin) throw new Error('Batas minimum wajib diisi.');
+    const minNum = Number(rawMin);
+    if (!Number.isFinite(minNum) || minNum < 0) {
+      throw new Error('Batas minimum tidak boleh negatif.');
+    }
+    const min = roundQty(minNum);
+
+    const rawHarga = String(hargaBeli ?? '').trim();
+    if (!rawHarga) throw new Error('Harga beli estimasi wajib diisi.');
+    const hargaNum = Number(rawHarga);
+    if (!Number.isFinite(hargaNum) || hargaNum < 0) {
+      throw new Error('Harga beli estimasi tidak boleh negatif.');
+    }
+    const harga = Math.round(hargaNum);
+
+    const rawPorsi = String(pemakaianPerPorsi ?? '').trim();
+    if (!rawPorsi) throw new Error('Pemakaian per porsi wajib diisi.');
+    const porsiNum = Number(rawPorsi);
+    if (!Number.isFinite(porsiNum) || porsiNum <= 0) {
+      throw new Error('Pemakaian per porsi harus berupa angka lebih dari 0.');
+    }
+    const porsi = roundQty(porsiNum);
 
     const item = {
       id: nextId(this.data.stok),
       nama: namaClean,
-      satuan: (satuan || 'unit').trim(),
+      satuan: satuanClean,
       jumlah: jumlahAwal,
       minStok: min,
       hargaBeli: harga,
@@ -699,11 +910,22 @@ class KedaiStore {
   catatPemakaianProduksi(bahanId, qty, keterangan = '') {
     const s = this.data.stok.find((x) => x.id === Number(bahanId));
     if (!s) throw new Error('Bahan tidak ditemukan.');
-    const pakai = roundQty(Number(qty) || 0);
-    if (pakai <= 0) throw new Error('Jumlah pemakaian harus lebih dari 0.');
+
+    const rawQty = String(qty ?? '').trim();
+    if (!rawQty) throw new Error('Jumlah pemakaian wajib diisi.');
+    const pakaiNum = Number(rawQty);
+    if (!Number.isFinite(pakaiNum) || pakaiNum <= 0) {
+      throw new Error('Jumlah pemakaian harus berupa angka lebih dari 0.');
+    }
+    const pakai = roundQty(pakaiNum);
 
     const sebelum = roundQty(s.jumlah);
-    const sesudah = roundQty(Math.max(0, sebelum - pakai));
+    if (pakai > sebelum) {
+      throw new Error(
+        `Stok ${s.nama} hanya ${sebelum} ${s.satuan}. Pemakaian ${pakai} ${s.satuan} akan membuat stok minus.`
+      );
+    }
+    const sesudah = roundQty(sebelum - pakai);
     s.jumlah = sesudah;
 
     this.data.mutasiStok.unshift({
@@ -725,8 +947,14 @@ class KedaiStore {
   simpanStockOpname(bahanId, stokFisik, keterangan = '') {
     const s = this.data.stok.find((x) => x.id === Number(bahanId));
     if (!s) throw new Error('Bahan tidak ditemukan.');
-    const fisik = roundQty(Number(stokFisik));
-    if (Number.isNaN(fisik) || fisik < 0) throw new Error('Jumlah stok fisik tidak valid.');
+
+    const rawFisik = String(stokFisik ?? '').trim();
+    if (!rawFisik) throw new Error('Stok fisik hasil hitung wajib diisi.');
+    const fisikNum = Number(rawFisik);
+    if (!Number.isFinite(fisikNum) || fisikNum < 0) {
+      throw new Error('Jumlah stok fisik tidak valid (tidak boleh negatif).');
+    }
+    const fisik = roundQty(fisikNum);
 
     const sebelum = roundQty(s.jumlah);
     const selisih = roundQty(fisik - sebelum);
@@ -751,11 +979,49 @@ class KedaiStore {
   updateBatasMinimum(bahanId, minBaru) {
     const s = this.data.stok.find((x) => x.id === Number(bahanId));
     if (!s) throw new Error('Bahan tidak ditemukan.');
-    const val = roundQty(Number(minBaru));
-    if (Number.isNaN(val) || val < 0) throw new Error('Batas minimum tidak valid.');
+
+    const rawMin = String(minBaru ?? '').trim();
+    if (!rawMin) throw new Error('Batas minimum wajib diisi.');
+    const valNum = Number(rawMin);
+    if (!Number.isFinite(valNum) || valNum < 0) {
+      throw new Error('Batas minimum tidak valid (tidak boleh negatif).');
+    }
+    const val = roundQty(valNum);
+
     s.minStok = val;
     this.save();
     return s;
+  }
+
+  hapusBahan(bahanId) {
+    const idx = this.data.stok.findIndex((x) => x.id === Number(bahanId));
+    if (idx < 0) throw new Error('Bahan tidak ditemukan.');
+    const bahan = this.data.stok[idx];
+
+    // Cegah penghapusan bahan yang masih dipakai pesanan dapur aktif.
+    const pesananAktif = this.data.transaksi.find((t) => {
+      if (!['antrean', 'dimasak', 'siap'].includes(t.statusDapur)) return false;
+      return (t.items || []).some((it) => {
+        const menu = this.data.menu.find((m) => m.id === Number(it.id));
+        return Array.isArray(menu?.stokBahan) && menu.stokBahan.includes(bahan.nama);
+      });
+    });
+    if (pesananAktif) {
+      throw new Error(
+        `Bahan "${bahan.nama}" masih dipakai pesanan aktif ${pesananAktif.kode}. Selesaikan atau batalkan pesanan itu dulu.`
+      );
+    }
+
+    // Bersihkan referensi resep agar menu tidak menunjuk bahan yang sudah dihapus.
+    for (const menu of this.data.menu) {
+      if (Array.isArray(menu.stokBahan)) {
+        menu.stokBahan = menu.stokBahan.filter((nama) => nama !== bahan.nama);
+      }
+    }
+
+    this.data.stok.splice(idx, 1);
+    this.save();
+    return bahan;
   }
 
   // ── Commands: Pemasok & Pembelian Bahan Baku (FR-04 & FR-05) ────────────────
@@ -829,6 +1095,13 @@ class KedaiStore {
     });
 
     const total = normalized.reduce((sum, i) => sum + i.subtotal, 0);
+
+    const saldoKas = Math.max(0, this.getSaldoKas());
+    if (total > saldoKas) {
+      throw new Error(
+        `Pembelian ${formatRp(total)} melebihi saldo kas tersedia ${formatRp(saldoKas)}. Catat pemasukan/modal dulu atau kurangi jumlah pembelian.`
+      );
+    }
 
     const po = {
       id,
@@ -975,11 +1248,64 @@ class KedaiStore {
     return u;
   }
 
+  catatTransaksiManual({ jenis, nominal, keterangan = '', kategori = '' }) {
+    const tipe = String(jenis || '').trim().toLowerCase();
+    if (!['pemasukan', 'pengeluaran'].includes(tipe)) {
+      throw new Error('Jenis transaksi wajib dipilih: Pemasukan atau Pengeluaran.');
+    }
+
+    const ket = (keterangan || '').trim();
+    if (!ket) throw new Error('Keterangan transaksi wajib diisi.');
+
+    const rawNominal = String(nominal ?? '').trim();
+    if (!rawNominal) throw new Error('Nominal transaksi wajib diisi.');
+    const nilai = Math.round(Number(rawNominal));
+    if (!Number.isFinite(nilai) || nilai <= 0) {
+      throw new Error('Nominal harus berupa angka lebih dari 0.');
+    }
+
+    if (tipe === 'pengeluaran') {
+      const saldo = Math.max(0, this.getSaldoKas());
+      if (nilai > saldo) {
+        throw new Error(
+          `Pengeluaran ${formatRp(nilai)} melebihi saldo kas tersedia ${formatRp(saldo)}. Catat pemasukan/modal dulu atau kurangi nominal.`
+        );
+      }
+    }
+
+    const entry = {
+      id: nextId(this.data.arusKas),
+      tanggal: new Date().toISOString(),
+      tipe,
+      kategori:
+        (kategori || '').trim() ||
+        (tipe === 'pemasukan' ? 'Pemasukan Manual' : 'Pengeluaran Manual'),
+      deskripsi: ket,
+      jumlah: nilai,
+      refId: `MAN-${Date.now().toString().slice(-6)}`,
+    };
+    this.data.arusKas.unshift(entry);
+    this.save();
+    return entry;
+  }
+
   catatPengeluaranOperasional({ nama, jumlah, kategori = 'Biaya Operasional', keterangan = '' }) {
     const deskripsi = (nama || '').trim();
-    const nilai = Math.round(Number(jumlah) || 0);
     if (!deskripsi) throw new Error('Nama pengeluaran wajib diisi.');
-    if (nilai <= 0) throw new Error('Nominal pengeluaran harus lebih dari 0.');
+
+    const rawJumlah = String(jumlah ?? '').trim();
+    if (!rawJumlah) throw new Error('Nominal pengeluaran wajib diisi.');
+    const nilai = Math.round(Number(rawJumlah));
+    if (!Number.isFinite(nilai) || nilai <= 0) {
+      throw new Error('Nominal pengeluaran harus berupa angka lebih dari 0.');
+    }
+
+    const saldo = Math.max(0, this.getSaldoKas());
+    if (nilai > saldo) {
+      throw new Error(
+        `Pengeluaran ${formatRp(nilai)} melebihi saldo kas tersedia ${formatRp(saldo)}. Catat pemasukan/modal dulu atau kurangi nominal.`
+      );
+    }
 
     const entry = {
       id: nextId(this.data.arusKas),
@@ -998,18 +1324,34 @@ class KedaiStore {
   catatKerugian({ bahanId = null, namaItem = '', qty = 0, nilai = 0, keterangan = '' }) {
     let nama = (namaItem || '').trim();
     let satuan = 'unit';
-    let estimasiNilai = Math.round(Number(nilai) || 0);
-    const jumlahRusak = roundQty(Math.max(0, Number(qty) || 0));
+
+    const rawNilai = String(nilai ?? '').trim();
+    let estimasiNilai = rawNilai === '' ? 0 : Math.round(Number(rawNilai));
+    if (!Number.isFinite(estimasiNilai) || estimasiNilai < 0) {
+      throw new Error('Nilai kerugian tidak valid (tidak boleh negatif).');
+    }
+
+    const rawQty = String(qty ?? '').trim();
+    const qtyNum = rawQty === '' ? 0 : Number(rawQty);
+    if (!Number.isFinite(qtyNum) || qtyNum < 0) {
+      throw new Error('Jumlah bahan rusak tidak valid (tidak boleh negatif).');
+    }
+    const jumlahRusak = roundQty(qtyNum);
 
     let bahan = null;
     if (bahanId) {
       bahan = this.data.stok.find((s) => s.id === Number(bahanId));
-      if (bahan) {
-        nama = nama || bahan.nama;
-        satuan = bahan.satuan;
-        if (estimasiNilai <= 0 && jumlahRusak > 0) {
-          estimasiNilai = Math.round(jumlahRusak * (bahan.hargaBeli || 0));
-        }
+      if (!bahan) throw new Error('Bahan yang dipilih tidak ditemukan.');
+      nama = nama || bahan.nama;
+      satuan = bahan.satuan;
+      if (estimasiNilai <= 0 && jumlahRusak > 0) {
+        estimasiNilai = Math.round(jumlahRusak * (bahan.hargaBeli || 0));
+      }
+      const stokTersedia = roundQty(bahan.jumlah);
+      if (jumlahRusak > stokTersedia) {
+        throw new Error(
+          `Jumlah bahan rusak ${jumlahRusak} ${bahan.satuan} melebihi stok ${bahan.nama} (${stokTersedia} ${bahan.satuan}).`
+        );
       }
     }
 
@@ -1031,7 +1373,7 @@ class KedaiStore {
 
     if (bahan && jumlahRusak > 0) {
       const sebelum = roundQty(bahan.jumlah);
-      const sesudah = roundQty(Math.max(0, sebelum - jumlahRusak));
+      const sesudah = roundQty(sebelum - jumlahRusak);
       bahan.jumlah = sesudah;
       this.data.mutasiStok.unshift({
         id: nextId(this.data.mutasiStok),

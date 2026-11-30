@@ -1,4 +1,4 @@
-import { Store, formatRp, formatTanggal, escapeHtml, roundQty } from './store.js';
+import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok } from './store.js';
 
 const VIEW_META = {
   dashboard: {
@@ -137,6 +137,69 @@ function closeModal() {
   elModalBody.innerHTML = '';
 }
 
+// ── Inline Validation & Anti Double-Submit ───────────────────────────────────
+function showFormError(form, message) {
+  if (!form) return;
+  const box = form.querySelector('[data-form-error]');
+  if (box) {
+    box.textContent = message;
+    box.hidden = false;
+  }
+  const firstInvalid = form.querySelector('.input.invalid, .select.invalid, .textarea.invalid');
+  if (firstInvalid) firstInvalid.focus();
+}
+
+function clearFormError(form) {
+  if (!form) return;
+  const box = form.querySelector('[data-form-error]');
+  if (box) {
+    box.textContent = '';
+    box.hidden = true;
+  }
+  form.querySelectorAll('.input.invalid, .select.invalid, .textarea.invalid').forEach((el) => {
+    el.classList.remove('invalid');
+  });
+}
+
+function setInlineError(input, message) {
+  if (!input) return;
+  const wrap = input.closest('.field') || input.parentElement;
+  let box = wrap ? wrap.querySelector('.inline-error') : null;
+  if (!box && wrap) {
+    box = document.createElement('div');
+    box.className = 'inline-error';
+    wrap.appendChild(box);
+  }
+  if (box) {
+    box.textContent = message || '';
+    box.hidden = !message;
+  }
+  input.classList.toggle('invalid', Boolean(message));
+}
+
+function beginSubmit(form) {
+  if (!form || form.dataset.submitting === '1') return false;
+  form.dataset.submitting = '1';
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn) {
+    btn.dataset.originalText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+  }
+  clearFormError(form);
+  return true;
+}
+
+function endSubmit(form) {
+  if (!form) return;
+  delete form.dataset.submitting;
+  const btn = form.querySelector('button[type="submit"]');
+  if (btn) {
+    btn.disabled = false;
+    if (btn.dataset.originalText) btn.textContent = btn.dataset.originalText;
+  }
+}
+
 function toggleSidebar(open) {
   elSidebar.classList.toggle('open', open);
   elBackdrop.classList.toggle('hidden', !open);
@@ -242,10 +305,11 @@ function updateBadges() {
 
 function getLabelStatusDapur(status) {
   const map = {
-    antrean: { text: 'Antrean', cls: 'badge-warning' },
-    dimasak: { text: 'Sedang Disiapkan', cls: 'badge-info' },
-    siap:    { text: 'Siap Disajikan', cls: 'badge-success' },
-    selesai: { text: 'Selesai', cls: 'badge-muted' },
+    antrean:    { text: 'Menunggu', cls: 'badge-warning' },
+    dimasak:    { text: 'Diproses', cls: 'badge-info' },
+    siap:       { text: 'Diproses', cls: 'badge-info' },
+    selesai:    { text: 'Selesai', cls: 'badge-success' },
+    dibatalkan: { text: 'Dibatalkan', cls: 'badge-danger' },
   };
   return map[status] || { text: status, cls: 'badge-muted' };
 }
@@ -844,7 +908,8 @@ function showCatatKasbonModal() {
 
 function showTambahBahanModal() {
   openModal('Tambah Bahan Baku Baru', `
-    <form id="form-tambah-bahan" class="form-grid">
+    <form id="form-tambah-bahan" class="form-grid" novalidate>
+      <div class="form-error" data-form-error hidden></div>
       <div class="field">
         <label for="tb-nama">Nama Bahan</label>
         <input id="tb-nama" class="input" required placeholder="Contoh: Cabai Rawit" />
@@ -856,7 +921,7 @@ function showTambahBahanModal() {
         </div>
         <div class="field">
           <label for="tb-jumlah">Stok Awal</label>
-          <input id="tb-jumlah" class="input" type="number" step="0.01" min="0" value="0" required />
+          <input id="tb-jumlah" class="input" type="number" step="0.01" min="0.01" value="1" required />
         </div>
       </div>
       <div class="form-row-2">
@@ -887,7 +952,8 @@ function showPemakaianProduksiModal(selectedBahanId = '') {
   ).join('');
 
   openModal('Catat Pemakaian Bahan Produksi', `
-    <form id="form-pemakaian-produksi" class="form-grid">
+    <form id="form-pemakaian-produksi" class="form-grid" novalidate>
+      <div class="form-error" data-form-error hidden></div>
       <div class="field">
         <label for="pp-bahan">Pilih Bahan</label>
         <select id="pp-bahan" class="select" required>${options}</select>
@@ -916,7 +982,8 @@ function showStockOpnameModal(selectedBahanId = '') {
   ).join('');
 
   openModal('Input Stock Opname Berkala', `
-    <form id="form-stock-opname" class="form-grid">
+    <form id="form-stock-opname" class="form-grid" novalidate>
+      <div class="form-error" data-form-error hidden></div>
       <div class="field">
         <label for="so-bahan">Pilih Bahan</label>
         <select id="so-bahan" class="select" required>${options}</select>
@@ -940,6 +1007,47 @@ function showStockOpnameModal(selectedBahanId = '') {
     const b = Store.data.stok.find((x) => x.id === Number(e.target.value));
     if (b) document.getElementById('so-fisik').value = b.jumlah;
   });
+}
+
+function showBatalPesananModal(trxId) {
+  const trx = Store.data.transaksi.find((t) => t.id === Number(trxId));
+  if (!trx) {
+    showToast('Pesanan tidak ditemukan.', 'danger');
+    return;
+  }
+  const sudahMasukDapur = ['dimasak', 'siap'].includes(trx.statusDapur);
+
+  openModal(`Batalkan Pesanan ${trx.kode}`, `
+    <form id="form-batal-pesanan" class="form-grid" data-trx-id="${trx.id}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      <div class="field">
+        <label>Jenis Pembatalan</label>
+        <label class="radio-row">
+          <input type="radio" name="jenis-batal" value="sebelum" ${sudahMasukDapur ? 'disabled' : 'checked'} />
+          <span><strong>Batal Sebelum Dimasak</strong><br /><small>Stok bahan dikembalikan ke persediaan.</small></span>
+        </label>
+        <label class="radio-row">
+          <input type="radio" name="jenis-batal" value="sesudah" ${sudahMasukDapur ? 'checked' : 'disabled'} />
+          <span><strong>Batal Sudah Dimasak / Bahan Rusak</strong><br /><small>Stok tidak dikembalikan; alasan tetap dicatat.</small></span>
+        </label>
+      </div>
+      <div class="field">
+        <label for="batal-alasan">Alasan Pembatalan <span style="color:var(--danger);">*</span></label>
+        <textarea id="batal-alasan" class="textarea" rows="3" required placeholder="Contoh: Pelanggan membatalkan pesanan / bahan ayam rusak"></textarea>
+      </div>
+      <div class="ticket-note">
+        ${sudahMasukDapur
+          ? 'Pesanan ini sudah masuk dapur. Stok TIDAK akan dikembalikan.'
+          : 'Pesanan ini masih menunggu. Stok yang sudah terpotong akan dikembalikan tepat satu kali.'}
+      </div>
+      ${trx.statusBayar === 'lunas' ? '<div class="ticket-note">Pesanan sudah lunas. Pembatalan tidak otomatis mengembalikan uang; catat pengembalian dana secara manual jika diperlukan.</div>' : ''}
+      ${trx.statusBayar === 'kasbon' ? '<div class="ticket-note">Pesanan kasbon: sisa utang pelanggan akan ikut dibatalkan.</div>' : ''}
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" data-action="close-modal">Tidak Jadi</button>
+        <button type="submit" class="btn btn-danger">Konfirmasi Batalkan</button>
+      </div>
+    </form>
+  `);
 }
 
 function showPemasokModal(pemasokId = null) {
@@ -1674,22 +1782,24 @@ function renderUtang() {
 
 function renderDapur() {
   const cols = [
-    { key: 'antrean', label: 'Antrean Baru', badgeCls: 'badge-warning', next: 'dimasak', nextLabel: 'Mulai Masak' },
-    { key: 'dimasak', label: 'Sedang Disiapkan', badgeCls: 'badge-info', next: 'siap', nextLabel: 'Tandai Siap' },
-    { key: 'siap',    label: 'Siap Disajikan', badgeCls: 'badge-success', next: 'selesai', nextLabel: 'Tandai Selesai' },
-    { key: 'selesai', label: 'Selesai', badgeCls: 'badge-muted', next: null, nextLabel: '' },
+    { key: 'antrean', keys: ['antrean'], label: 'Menunggu', badgeCls: 'badge-warning', next: 'dimasak', nextLabel: 'Mulai Proses' },
+    { key: 'dimasak', keys: ['dimasak', 'siap'], label: 'Diproses', badgeCls: 'badge-info', next: 'selesai', nextLabel: 'Tandai Selesai' },
+    { key: 'selesai', keys: ['selesai'], label: 'Selesai', badgeCls: 'badge-success', next: null, nextLabel: '' },
   ];
+  const batalList = Store.data.transaksi
+    .filter((t) => t.statusDapur === 'dibatalkan')
+    .slice(0, 8);
 
   return `
     <div class="banner banner-info">
-      <div><strong>Alur Dapur Terintegrasi:</strong> Setiap pesanan dari Kasir otomatis masuk ke kolom Antrean agar tidak ada pesanan yang terlewat saat kedai ramai.</div>
+      <div><strong>Alur Dapur (wajib berurutan):</strong> Menunggu → Diproses → Selesai. Status tidak boleh dilompati; pembatalan sebelum dimasak mengembalikan stok, pembatalan setelah dimasak tidak.</div>
       <button class="btn btn-primary btn-sm" data-nav="kasir">${svgIcon('plus', 14)}<span>Catat Pesanan Baru</span></button>
     </div>
 
     <div class="kitchen-grid">
       ${cols.map((col) => {
         const list = Store.data.transaksi
-          .filter((t) => t.statusDapur === col.key)
+          .filter((t) => col.keys.includes(t.statusDapur))
           .slice(0, col.key === 'selesai' ? 6 : 25);
         return `
           <div class="kitchen-col">
@@ -1699,19 +1809,25 @@ function renderDapur() {
             </div>
             ${list.length === 0 ? `<div style="color:var(--text-muted);font-size:0.84rem;">Tidak ada pesanan.</div>` : list.map((t) => {
               const sb = getLabelStatusBayar(t.statusBayar);
+              const sd = getLabelStatusDapur(t.statusDapur);
               return `
                 <article class="order-ticket">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                     <strong>${escapeHtml(t.kode)} · ${escapeHtml(t.namaPelanggan)}</strong>
                     <span class="badge ${sb.cls}">${sb.text}</span>
                   </div>
-                  <div style="font-size:0.75rem;color:var(--text-muted);">${escapeHtml(formatTanggal(t.tanggal))}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <span class="badge ${sd.cls}">${sd.text}</span>
+                    ${t.statusDapur === 'siap' ? '<span class="badge badge-muted">Siap (data lama)</span>' : ''}
+                    <span style="font-size:0.75rem;color:var(--text-muted);">${escapeHtml(formatTanggal(t.tanggal))}</span>
+                  </div>
                   <ul class="ticket-items">
                     ${t.items.map((i) => `<li><strong>${i.qty}×</strong> ${escapeHtml(i.nama)}</li>`).join('')}
                   </ul>
                   ${t.catatan ? `<div class="ticket-note">Catatan: ${escapeHtml(t.catatan)}</div>` : ''}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
                     ${col.next ? `<button class="btn btn-primary btn-sm" data-dapur-next="${t.id}" data-status="${col.next}">${col.nextLabel}</button>` : ''}
+                    ${t.statusDapur !== 'selesai' ? `<button class="btn btn-danger btn-sm" data-dapur-batal="${t.id}">Batalkan</button>` : ''}
                     ${t.statusBayar === 'belum_bayar' ? `<button class="btn btn-success btn-sm" data-open-bayar="${t.id}">Bayar (${formatRp(t.total)})</button>` : ''}
                     <button class="btn btn-outline btn-sm" data-open-struk="${t.id}">Struk</button>
                   </div>
@@ -1722,6 +1838,41 @@ function renderDapur() {
         `;
       }).join('')}
     </div>
+
+    ${batalList.length > 0 ? `
+      <section class="card" style="margin-top:18px;">
+        <div class="card-header">
+          <h2 class="card-title"><span class="title-icon">${svgIcon('alert', 17)}</span>Riwayat Pembatalan (${batalList.length})</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Kode</th><th>Pelanggan</th><th>Waktu Batal</th><th>Jenis</th><th>Alasan</th><th>Stok</th></tr>
+            </thead>
+            <tbody>
+              ${batalList.map((t) => `
+                <tr>
+                  <td><strong>${escapeHtml(t.kode)}</strong></td>
+                  <td>${escapeHtml(t.namaPelanggan)}</td>
+                  <td>${escapeHtml(formatTanggal(t.tanggalBatal))}</td>
+                  <td>
+                    <span class="badge badge-danger">
+                      ${t.jenisBatal === 'sebelum_dimask' ? 'Batal Sebelum Dimasak' : 'Batal Setelah Dimasak'}
+                    </span>
+                  </td>
+                  <td>${escapeHtml(t.alasanBatal || '-')}</td>
+                  <td>
+                    <span class="badge ${t.stokKembali ? 'badge-success' : 'badge-muted'}">
+                      ${t.stokKembali ? 'Stok Kembali' : 'Tanpa Restock'}
+                    </span>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ` : ''}
   `;
 }
 
@@ -1767,13 +1918,7 @@ function renderStok() {
             </thead>
             <tbody>
               ${Store.data.stok.map((s) => {
-                const isHabis = s.jumlah <= 0;
-                const isLow = s.jumlah <= s.minStok;
-                const badge = isHabis
-                  ? '<span class="badge badge-danger">Habis</span>'
-                  : isLow
-                    ? '<span class="badge badge-warning">Menipis</span>'
-                    : '<span class="badge badge-success">Aman</span>';
+                const status = getStatusStok(s.jumlah, s.minStok);
                 return `
                   <tr>
                     <td><strong>${escapeHtml(s.nama)}</strong> <small style="color:var(--text-muted);">(${escapeHtml(s.satuan)})</small></td>
@@ -1781,12 +1926,14 @@ function renderStok() {
                     <td class="num">
                       <input type="number" step="0.1" min="0" class="input" style="width:84px;display:inline-block;padding:4px 8px;min-height:32px;"
                         value="${s.minStok}" data-edit-minstok="${s.id}" aria-label="Batas minimum ${escapeHtml(s.nama)}" />
+                      <div class="inline-error" data-min-error="${s.id}" hidden></div>
                     </td>
-                    <td>${badge}</td>
+                    <td><span class="badge ${status.cls}">${status.label}</span></td>
                     <td class="num">${formatRp(s.hargaBeli)}</td>
                     <td>
                       <button class="btn btn-outline btn-sm" data-quick-pakai="${s.id}">Pakai</button>
                       <button class="btn btn-outline btn-sm" data-quick-opname="${s.id}">Opname</button>
+                      <button class="btn btn-danger btn-sm" data-hapus-bahan="${s.id}">Hapus</button>
                     </td>
                   </tr>
                 `;
@@ -2034,6 +2181,7 @@ function renderScm() {
 
 function renderKeuangan() {
   const r = Store.getRingkasanKeuangan('semua');
+  const saldoKas = Store.getSaldoKas();
   const arusList = r.arusFiltered.filter((a) => state.arusFilter === 'semua' || a.tipe === state.arusFilter);
 
   return `
@@ -2058,12 +2206,48 @@ function renderKeuangan() {
         <span class="kpi-value ${r.labaRugi >= 0 ? 'success' : 'danger'}">${formatRp(r.labaRugi)}</span>
         <span class="kpi-foot">Pemasukan − Pengeluaran − Kerugian</span>
       </div>
+      <div class="kpi-card accent-info">
+        <span class="kpi-label">Saldo Kas Tersedia</span>
+        <span class="kpi-value ${saldoKas >= 0 ? 'success' : 'danger'}">${formatRp(saldoKas)}</span>
+        <span class="kpi-foot">Modal awal + pemasukan − pengeluaran</span>
+      </div>
     </div>
 
-    <div class="grid grid-2" style="margin:18px 0;">
+    <div class="banner ${saldoKas > 0 ? 'banner-info' : 'banner-danger'}" style="margin-top:16px;">
+      <div><strong>Batas Pengeluaran:</strong> pengeluaran manual/operasional tidak boleh melebihi saldo kas tersedia (${formatRp(Math.max(0, saldoKas))}).</div>
+    </div>
+
+    <div class="grid grid-3" style="margin:18px 0;">
+      <section class="card">
+        <div class="card-header"><h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Catat Transaksi Manual</h2></div>
+        <form id="form-transaksi-manual" class="form-grid" novalidate>
+          <div class="form-error" data-form-error hidden></div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="tm-jenis">Jenis Transaksi <span style="color:var(--danger);">*</span></label>
+              <select id="tm-jenis" class="select" required>
+                <option value="">— Pilih Jenis —</option>
+                <option value="pemasukan">Pemasukan</option>
+                <option value="pengeluaran">Pengeluaran</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tm-nominal">Nominal (Rp) <span style="color:var(--danger);">*</span></label>
+              <input id="tm-nominal" class="input" type="number" min="1" step="1" required placeholder="50000" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="tm-ket">Keterangan <span style="color:var(--danger);">*</span></label>
+            <input id="tm-ket" class="input" required placeholder="Contoh: Setoran modal / beli gas" />
+          </div>
+          <button type="submit" class="btn btn-primary">Simpan Transaksi</button>
+        </form>
+      </section>
+
       <section class="card">
         <div class="card-header"><h2 class="card-title"><span class="title-icon">${svgIcon('plus', 17)}</span>Catat Pengeluaran Operasional</h2></div>
-        <form id="form-pengeluaran-ops" class="form-grid">
+        <form id="form-pengeluaran-ops" class="form-grid" novalidate>
+          <div class="form-error" data-form-error hidden></div>
           <div class="field">
             <label for="ops-nama">Nama Pengeluaran</label>
             <input id="ops-nama" class="input" required placeholder="Contoh: Isi ulang Gas LPG / Listrik" />
@@ -2089,7 +2273,8 @@ function renderKeuangan() {
 
       <section class="card">
         <div class="card-header"><h2 class="card-title"><span class="title-icon">${svgIcon('alert', 17)}</span>Catat Kerugian / Bahan Rusak</h2></div>
-        <form id="form-kerugian" class="form-grid">
+        <form id="form-kerugian" class="form-grid" novalidate>
+          <div class="form-error" data-form-error hidden></div>
           <div class="form-row-2">
             <div class="field">
               <label for="rug-bahan">Terkait Bahan (opsional)</label>
@@ -2542,6 +2727,10 @@ function bindGlobalEvents() {
       }
       return;
     }
+    if (target.dataset.dapurBatal) {
+      showBatalPesananModal(target.dataset.dapurBatal);
+      return;
+    }
     if (target.dataset.stokTab) {
       state.stokTab = target.dataset.stokTab;
       render();
@@ -2565,6 +2754,20 @@ function bindGlobalEvents() {
     }
     if (target.dataset.quickOpname) {
       showStockOpnameModal(target.dataset.quickOpname);
+      return;
+    }
+    if (target.dataset.hapusBahan) {
+      const bahan = Store.data.stok.find((s) => s.id === Number(target.dataset.hapusBahan));
+      if (!bahan) return;
+      if (confirm(`Hapus bahan "${bahan.nama}" dari persediaan? Riwayat mutasi tetap disimpan.`)) {
+        try {
+          Store.hapusBahan(bahan.id);
+          showToast(`Bahan "${bahan.nama}" dihapus dari persediaan.`, 'info');
+          render();
+        } catch (err) {
+          showToast(err.message, 'danger');
+        }
+      }
       return;
     }
     if (target.dataset.scmTab) {
@@ -2724,10 +2927,11 @@ function bindGlobalEvents() {
     if (t.dataset.editMinstok) {
       try {
         Store.updateBatasMinimum(t.dataset.editMinstok, t.value);
+        setInlineError(t, '');
         showToast('Batas minimum stok diperbarui.', 'success');
         render();
       } catch (err) {
-        showToast(err.message, 'danger');
+        setInlineError(t, err.message);
       }
       return;
     }
@@ -2794,22 +2998,47 @@ function bindGlobalEvents() {
       return;
     }
 
+    if (form.id === 'form-transaksi-manual') {
+      if (!beginSubmit(form)) return;
+      try {
+        const entry = Store.catatTransaksiManual({
+          jenis: document.getElementById('tm-jenis').value,
+          nominal: document.getElementById('tm-nominal').value,
+          keterangan: document.getElementById('tm-ket').value,
+        });
+        endSubmit(form);
+        showToast(
+          `Transaksi ${entry.tipe === 'pemasukan' ? 'pemasukan' : 'pengeluaran'} ${formatRp(entry.jumlah)} dicatat.`,
+          'success'
+        );
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
     if (form.id === 'form-pengeluaran-ops') {
+      if (!beginSubmit(form)) return;
       try {
         Store.catatPengeluaranOperasional({
           nama: document.getElementById('ops-nama').value,
           jumlah: document.getElementById('ops-jumlah').value,
           kategori: document.getElementById('ops-kat').value,
         });
+        endSubmit(form);
         showToast('Pengeluaran operasional berhasil dicatat.', 'success');
         render();
       } catch (err) {
-        showToast(err.message, 'danger');
+        endSubmit(form);
+        showFormError(form, err.message);
       }
       return;
     }
 
     if (form.id === 'form-kerugian') {
+      if (!beginSubmit(form)) return;
       try {
         Store.catatKerugian({
           bahanId: document.getElementById('rug-bahan').value || null,
@@ -2818,11 +3047,14 @@ function bindGlobalEvents() {
           nilai: document.getElementById('rug-nilai').value,
           keterangan: document.getElementById('rug-ket').value,
         });
+        endSubmit(form);
         showToast('Catatan kerugian berhasil disimpan.', 'success');
         render();
       } catch (err) {
-        showToast(err.message, 'danger');
+        endSubmit(form);
+        showFormError(form, err.message);
       }
+      return;
     }
   });
 
@@ -2945,6 +3177,7 @@ function bindGlobalEvents() {
     }
 
     if (form.id === 'form-tambah-bahan') {
+      if (!beginSubmit(form)) return;
       try {
         const item = Store.tambahBahan({
           nama: document.getElementById('tb-nama').value,
@@ -2954,43 +3187,75 @@ function bindGlobalEvents() {
           hargaBeli: document.getElementById('tb-harga').value,
           pemakaianPerPorsi: document.getElementById('tb-porsi').value,
         });
+        endSubmit(form);
         closeModal();
         showToast(`Bahan "${item.nama}" ditambahkan ke persediaan.`, 'success');
         render();
       } catch (err) {
-        showToast(err.message, 'danger');
+        endSubmit(form);
+        showFormError(form, err.message);
       }
       return;
     }
 
     if (form.id === 'form-pemakaian-produksi') {
+      if (!beginSubmit(form)) return;
       try {
         const s = Store.catatPemakaianProduksi(
           document.getElementById('pp-bahan').value,
           document.getElementById('pp-qty').value,
           document.getElementById('pp-ket').value
         );
+        endSubmit(form);
         closeModal();
         showToast(`Pemakaian ${s.nama} dicatat. Sisa stok: ${s.jumlah} ${s.satuan}.`, s.jumlah <= s.minStok ? 'warning' : 'success');
         render();
       } catch (err) {
-        showToast(err.message, 'danger');
+        endSubmit(form);
+        showFormError(form, err.message);
       }
       return;
     }
 
     if (form.id === 'form-stock-opname') {
+      if (!beginSubmit(form)) return;
       try {
         const s = Store.simpanStockOpname(
           document.getElementById('so-bahan').value,
           document.getElementById('so-fisik').value,
           document.getElementById('so-ket').value
         );
+        endSubmit(form);
         closeModal();
         showToast(`Stock opname ${s.nama} disimpan (${s.jumlah} ${s.satuan}).`, 'success');
         render();
       } catch (err) {
-        showToast(err.message, 'danger');
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-batal-pesanan') {
+      if (!beginSubmit(form)) return;
+      try {
+        const jenis = form.querySelector('input[name="jenis-batal"]:checked')?.value || 'sebelum';
+        const trx = Store.batalkanPesanan(form.dataset.trxId, {
+          sudahDimasak: jenis === 'sesudah',
+          alasan: document.getElementById('batal-alasan').value,
+        });
+        endSubmit(form);
+        closeModal();
+        showToast(
+          trx.stokKembali
+            ? `${trx.kode} dibatalkan dan stok bahan dikembalikan.`
+            : `${trx.kode} dibatalkan tanpa pengembalian stok.`,
+          trx.stokKembali ? 'warning' : 'danger'
+        );
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
       }
       return;
     }
