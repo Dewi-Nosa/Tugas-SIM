@@ -2385,6 +2385,23 @@ class KedaiStore {
 
   // ── Autentikasi, Sesi & Hak Akses (Karyawan & Pemilik) ─────────────────────
 
+  // Jadwal akses: Pemilik bebas kapan saja, karyawan (kasir & dapur) hanya jam kerja.
+  JAM_KERJA_AWAL = 9;
+  JAM_KERJA_AKHIR = 22; // Akses berhenti tepat pada pukul 22.00
+  LABEL_JAM_KERJA = '09.00–22.00';
+
+  cekAksesWaktu(akun, now = new Date()) {
+    if (akun?.role === 'pemilik') return { diizinkan: true, alasan: '' };
+    const jam = Number(now.getHours()) + Number(now.getMinutes()) / 60;
+    if (jam >= this.JAM_KERJA_AWAL && jam < this.JAM_KERJA_AKHIR) {
+      return { diizinkan: true, alasan: '' };
+    }
+    return {
+      diizinkan: false,
+      alasan: `Akses akun karyawan hanya tersedia pada jam kerja ${this.LABEL_JAM_KERJA}. Silakan masuk kembali pada jam kerja.`,
+    };
+  }
+
   _buatTokenSesi() {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
       return crypto.randomUUID();
@@ -2419,6 +2436,12 @@ class KedaiStore {
       const expectedRole = akun.role === 'pemilik' ? 'pemilik' : 'karyawan';
       const expectedSig = this._hitungSigSesi(akun, parsed.token);
       if (parsed.role !== expectedRole || parsed.authSig !== expectedSig) {
+        this.clearSession();
+        return null;
+      }
+
+      // Karyawan (kasir & dapur) hanya boleh memakai sesi di dalam jam kerja.
+      if (!this.cekAksesWaktu(akun, new Date()).diizinkan) {
         this.clearSession();
         return null;
       }
@@ -2462,6 +2485,11 @@ class KedaiStore {
     );
     if (!akun || hashPasswordLocal(password) !== akun.passwordHash) {
       throw new Error('Username atau kata sandi tidak sesuai.');
+    }
+
+    const aksesWaktu = this.cekAksesWaktu(akun, new Date());
+    if (!aksesWaktu.diizinkan) {
+      throw new Error(aksesWaktu.alasan);
     }
 
     const token = this._buatTokenSesi();

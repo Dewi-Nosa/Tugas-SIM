@@ -294,6 +294,7 @@ function updateShellSessionUI() {
 
   const role = session.role === 'pemilik' ? 'pemilik' : 'karyawan';
   const roleLabel = getRoleLabel(role);
+  const infoAkses = role === 'pemilik' ? 'Akses penuh 24 jam' : `Akses ${Store.LABEL_JAM_KERJA}`;
 
   const sidebarUser = document.getElementById('sidebar-user-card');
   if (sidebarUser) {
@@ -301,7 +302,7 @@ function updateShellSessionUI() {
       <div class="user-avatar ${role}">${escapeHtml(getInitials(session.nama))}</div>
       <div class="sidebar-user-meta">
         <div class="sidebar-user-name">${escapeHtml(session.nama)}</div>
-        <div class="sidebar-user-role">${escapeHtml(roleLabel)} · ${escapeHtml(session.shift || 'Reguler')}</div>
+        <div class="sidebar-user-role" title="${escapeHtml(infoAkses)}">${escapeHtml(roleLabel)} · ${escapeHtml(session.shift || 'Reguler')} · ${escapeHtml(infoAkses)}</div>
       </div>
     `;
   }
@@ -312,6 +313,7 @@ function updateShellSessionUI() {
   if (topbarRoleBadge) {
     topbarRoleBadge.textContent = roleLabel;
     topbarRoleBadge.className = `role-pill ${role}`;
+    topbarRoleBadge.title = infoAkses;
   }
 
   // Filter menu navigasi berdasarkan hak akses peran (Pemilik vs Karyawan)
@@ -6014,11 +6016,20 @@ function bindGlobalEvents() {
   });
 }
 
+// Akun karyawan (kasir & dapur) otomatis keluar di luar jam kerja; Pemilik tidak terkena.
+function enforceJamKerja() {
+  if (!state.session || state.session.role === 'pemilik') return;
+  if (!Store.getSession()) {
+    performLogout(`Akses karyawan hanya tersedia pada jam kerja ${Store.LABEL_JAM_KERJA}. Anda telah keluar otomatis.`);
+  }
+}
+
 function startClock() {
   const elClock = document.getElementById('live-clock');
   const elDate = document.getElementById('topbar-date-text');
   const tick = () => {
     const now = new Date();
+    enforceJamKerja();
     if (elClock) {
       elClock.textContent = now.toLocaleTimeString('id-ID', {
         hour: '2-digit',

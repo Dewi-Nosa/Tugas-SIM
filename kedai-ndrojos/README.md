@@ -13,6 +13,13 @@ python -m http.server 8123
 # http://localhost:8123/kedai-ndrojos/index.html
 ```
 
+## ⏰ Jadwal Akses Akun
+
+- **Pemilik:** dapat mengakses aplikasi kapan saja (24 jam / full day).
+- **Karyawan (termasuk Kasir & Dapur):** hanya dapat mengakses aplikasi pada jam kerja **09.00–22.00** (waktu lokal perangkat). Login di luar jam tersebut ditolak, dan sesi yang sedang aktif otomatis diakhiri pada pukul 22.00.
+
+Aturan ini dijaga di `js/store.js` (`cekAksesWaktu`, dipakai oleh `login()` dan `getSession()`) dan dipantau oleh `js/app.js` (`enforceJamKerja`).
+
 ## 🧩 Modul & Integrasi Data (Single Source of Truth)
 
 Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiNdrojosSimV1'` di `localStorage`) yang otomatis tersinkron ke **Cloudflare D1** lewat `_worker.js` (`/api/health` dan `/api/state`, dengan binding `env.DB`) saat dijalankan di Cloudflare Pages, serta sesi login tersimpan lokal di `SESSION_STORAGE_KEY = 'kedaiNdrojosSessionV1'`. Upload gambar (**Foto Menu** dan **QRIS**) otomatis dikirim ke **Supabase Object Storage** (bucket `kedai-ndrojos-object`) melalui `/api/upload` menggunakan `SUPABASE_URL`, `SUPABASE_BUCKET`, dan secret `SUPABASE_SERVICE_ROLE_KEY` pada environment Cloudflare Pages (dengan fallback lokal saat dijalankan offline di localhost):
