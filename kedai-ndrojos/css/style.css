@@ -1158,25 +1158,46 @@ tbody tr:hover td {
   font-size: 2.35rem;
 }
 
-.menu-edit-btn {
+.menu-card-actions {
   position: absolute;
   top: 7px;
   right: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.menu-edit-btn,
+.menu-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(4px);
   color: var(--text);
   border-radius: 7px;
   padding: 3px 8px;
   font-size: 0.72rem;
   font-weight: 700;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .menu-edit-btn:hover {
   background: #ffffff;
   border-color: var(--primary);
   color: var(--primary);
+}
+
+.menu-delete-btn {
+  color: var(--danger);
+  border-color: #fecaca;
+}
+
+.menu-delete-btn:hover {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
 }
 
 .menu-body {

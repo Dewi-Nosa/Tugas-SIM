@@ -162,9 +162,26 @@ function openModal(title, html) {
   elModalOverlay.classList.remove('hidden');
 }
 
+let activeConfirmHandler = null;
+
 function closeModal() {
   elModalOverlay.classList.add('hidden');
   elModalBody.innerHTML = '';
+  activeConfirmHandler = null;
+}
+
+function showConfirmModal({ title, message, confirmLabel = 'Ya, Hapus', confirmClass = 'btn-danger', onConfirm }) {
+  activeConfirmHandler = onConfirm;
+  openModal(title || 'Konfirmasi', `
+    <div class="form-grid" id="confirm-modal-box">
+      <div class="form-error" data-form-error hidden></div>
+      <p style="margin:0;color:var(--text);font-size:0.94rem;">${escapeHtml(message)}</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
+        <button type="button" class="btn ${confirmClass}" id="btn-confirm-modal-ok">${escapeHtml(confirmLabel)}</button>
+      </div>
+    </div>
+  `);
 }
 
 // ── Inline Validation & Anti Double-Submit ───────────────────────────────────
@@ -1479,6 +1496,47 @@ function showTambahBahanModal() {
   `);
 }
 
+function showEditBahanModal(bahanId) {
+  const s = Store.data.stok.find((x) => Number(x.id) === Number(bahanId));
+  if (!s) {
+    showToast('Bahan tidak ditemukan.', 'danger');
+    return;
+  }
+  openModal(`Edit Bahan Baku — ${s.nama}`, `
+    <form id="form-edit-bahan" class="form-grid" data-bahan-id="${s.id}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      <div class="field">
+        <label for="eb-nama">Nama Bahan</label>
+        <input id="eb-nama" class="input" required value="${escapeHtml(s.nama)}" />
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="eb-satuan">Satuan</label>
+          <input id="eb-satuan" class="input" required value="${escapeHtml(s.satuan)}" />
+        </div>
+        <div class="field">
+          <label for="eb-min">Batas Minimum</label>
+          <input id="eb-min" class="input" type="number" step="0.01" min="0" required value="${s.minStok}" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="eb-harga">Harga Beli Estimasi (Rp)</label>
+          <input id="eb-harga" class="input" type="number" min="0" required value="${s.hargaBeli}" />
+        </div>
+        <div class="field">
+          <label for="eb-porsi">Pemakaian per Porsi</label>
+          <input id="eb-porsi" class="input" type="number" step="0.01" min="0.01" required value="${s.pemakaianPerPorsi ?? 0.1}" />
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+      </div>
+    </form>
+  `);
+}
+
 function showPemakaianProduksiModal(selectedBahanId = '') {
   const options = Store.data.stok.map((s) =>
     `<option value="${s.id}" ${Number(selectedBahanId) === s.id ? 'selected' : ''}>${escapeHtml(s.nama)} (Sisa: ${s.jumlah} ${escapeHtml(s.satuan)})</option>`
@@ -1662,9 +1720,12 @@ function showPemasokModal(pemasokId = null) {
           </table>
         </div>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
-        <button type="submit" class="btn btn-primary">Simpan Supplier</button>
+      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+        ${p ? `<button type="button" class="btn btn-danger btn-sm" id="btn-hapus-pemasok-modal" data-pemasok-id="${p.id}">Hapus Supplier</button>` : '<span></span>'}
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Supplier</button>
+        </div>
       </div>
     </form>
   `);
@@ -2149,9 +2210,14 @@ function renderKasir() {
                       ? `<img src="${escapeHtml(m.foto)}" alt="${escapeHtml(m.nama)}" class="menu-photo" />`
                       : `<span class="menu-placeholder-icon">${svgIcon(jenis === 'Minuman' ? 'cup' : 'utensils', 28)}</span>`}
                     ${perms.editMenu ? `
-                      <button type="button" class="menu-edit-btn" data-edit-menu="${m.id}" title="Edit foto &amp; tulisan menu">
-                        ${svgIcon('edit', 12)}<span>Edit</span>
-                      </button>
+                      <div class="menu-card-actions">
+                        <button type="button" class="menu-edit-btn" data-edit-menu="${m.id}" title="Edit foto &amp; tulisan menu">
+                          ${svgIcon('edit', 12)}<span>Edit</span>
+                        </button>
+                        <button type="button" class="menu-delete-btn" data-hapus-menu="${m.id}" title="Hapus menu" aria-label="Hapus ${escapeHtml(m.nama)}">
+                          <span>Hapus</span>
+                        </button>
+                      </div>
                     ` : ''}
                   </div>
                   <div class="menu-body">
@@ -2414,9 +2480,12 @@ function renderUtang() {
                 </td>
                 <td>${u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
                 <td>
-                  ${!u.lunas
-                    ? `<button type="button" class="btn btn-success btn-sm" data-open-bayar-utang="${u.id}">Bayar / Lunasi</button>`
-                    : `<small style="color:var(--text-muted);">Lunas ${escapeHtml(formatTanggal(u.tanggalLunas, false))}</small>`}
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    ${!u.lunas
+                      ? `<button type="button" class="btn btn-success btn-sm" data-open-bayar-utang="${u.id}">Bayar / Lunasi</button>`
+                      : `<small style="color:var(--text-muted);">Lunas ${escapeHtml(formatTanggal(u.tanggalLunas, false))}</small>`}
+                    <button type="button" class="btn btn-danger btn-sm" data-hapus-utang="${u.id}">Hapus</button>
+                  </div>
                 </td>
               </tr>
             `).join('')}
@@ -2580,6 +2649,7 @@ function renderStok() {
                     <td><span class="badge ${status.cls}">${status.label}</span></td>
                     <td class="num">${formatRp(s.hargaBeli)}</td>
                     <td>
+                      <button class="btn btn-outline btn-sm" data-edit-bahan="${s.id}">Edit</button>
                       <button class="btn btn-outline btn-sm" data-quick-pakai="${s.id}">Pakai</button>
                       <button class="btn btn-outline btn-sm" data-quick-opname="${s.id}">Opname</button>
                       ${perms.scm ? `<button class="btn btn-outline btn-sm" data-suggest-bahan="${s.id}">Supplier</button>` : ''}
@@ -2785,7 +2855,10 @@ function renderScm() {
                     <h3 class="card-title">${escapeHtml(p.nama)}</h3>
                     <small style="color:var(--text-muted);">${escapeHtml(alasan)}</small>
                   </div>
-                  <button type="button" class="btn btn-outline btn-sm" data-edit-pemasok="${p.id}">Edit</button>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-outline btn-sm" data-edit-pemasok="${p.id}">Edit</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-hapus-pemasok="${p.id}">Hapus</button>
+                  </div>
                 </div>
 
                 <div class="supplier-contact-box">
@@ -2940,7 +3013,7 @@ function renderScm() {
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Kode</th><th>Waktu</th><th>Supplier</th><th>Rincian Bahan</th><th class="num">Total Biaya</th></tr>
+              <tr><th>Kode</th><th>Waktu</th><th>Supplier</th><th>Rincian Bahan</th><th class="num">Total Biaya</th><th>Aksi</th></tr>
             </thead>
             <tbody>
               ${Store.data.pembelian.map((po) => `
@@ -2950,6 +3023,7 @@ function renderScm() {
                   <td>${escapeHtml(po.namaPemasok)} ${po.layananAntar ? '<span class="badge badge-success">Antar</span>' : ''}</td>
                   <td>${po.items.map((i) => `${escapeHtml(i.namaBahan)} (${i.qty} ${escapeHtml(i.satuan)})`).join(', ')}</td>
                   <td class="num"><strong>${formatRp(po.total)}</strong></td>
+                  <td><button type="button" class="btn btn-danger btn-sm" data-hapus-po="${po.id}">Hapus</button></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -3179,19 +3253,24 @@ function renderKeuangan() {
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Waktu</th><th>Referensi</th><th>Tipe</th><th>Kategori</th><th>Deskripsi</th><th class="num">Nominal</th></tr>
+            <tr><th>Waktu</th><th>Referensi</th><th>Tipe</th><th>Kategori</th><th>Deskripsi</th><th class="num">Nominal</th><th>Aksi</th></tr>
           </thead>
           <tbody>
-            ${arusList.map((a) => `
-              <tr>
-                <td>${escapeHtml(formatTanggal(a.tanggal))}</td>
-                <td><code>${escapeHtml(a.refId || '-')}</code></td>
-                <td><span class="badge ${a.tipe === 'pemasukan' ? 'badge-success' : 'badge-danger'}">${a.tipe === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}</span></td>
-                <td>${escapeHtml(a.kategori)}</td>
-                <td>${escapeHtml(a.deskripsi)}</td>
-                <td class="num"><strong>${a.tipe === 'pemasukan' ? '+' : '-'}${formatRp(a.jumlah)}</strong></td>
-              </tr>
-            `).join('')}
+            ${arusList.map((a) => {
+              const ref = String(a.refId || '');
+              const isManual = !ref.startsWith('TRX-') && !ref.startsWith('PO-') && !ref.startsWith('REF-');
+              return `
+                <tr>
+                  <td>${escapeHtml(formatTanggal(a.tanggal))}</td>
+                  <td><code>${escapeHtml(a.refId || '-')}</code></td>
+                  <td><span class="badge ${a.tipe === 'pemasukan' ? 'badge-success' : 'badge-danger'}">${a.tipe === 'pemasukan' ? 'Pemasukan' : 'Pengeluaran'}</span></td>
+                  <td>${escapeHtml(a.kategori)}</td>
+                  <td>${escapeHtml(a.deskripsi)}</td>
+                  <td class="num"><strong>${a.tipe === 'pemasukan' ? '+' : '-'}${formatRp(a.jumlah)}</strong></td>
+                  <td>${isManual ? `<button type="button" class="btn btn-danger btn-sm" data-hapus-arus="${a.id}">Hapus</button>` : '<small style="color:var(--text-muted);">Otomatis</small>'}</td>
+                </tr>
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -3201,7 +3280,7 @@ function renderKeuangan() {
       <div class="card-header"><h2 class="card-title"><span class="title-icon">${svgIcon('alert', 17)}</span>Daftar Catatan Kerugian (${Store.data.kerugian.length})</h2></div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Waktu</th><th>Item</th><th class="num">Qty</th><th>Keterangan</th><th class="num">Nilai Kerugian</th></tr></thead>
+          <thead><tr><th>Waktu</th><th>Item</th><th class="num">Qty</th><th>Keterangan</th><th class="num">Nilai Kerugian</th><th>Aksi</th></tr></thead>
           <tbody>
             ${Store.data.kerugian.map((k) => `
               <tr>
@@ -3210,6 +3289,7 @@ function renderKeuangan() {
                 <td class="num">${k.qty > 0 ? `${k.qty} ${escapeHtml(k.satuan)}` : '-'}</td>
                 <td>${escapeHtml(k.keterangan)}</td>
                 <td class="num"><strong>${formatRp(k.nilai)}</strong></td>
+                <td><button type="button" class="btn btn-danger btn-sm" data-hapus-kerugian="${k.id}">Hapus</button></td>
               </tr>
             `).join('')}
           </tbody>
@@ -4528,11 +4608,17 @@ function bindGlobalEvents() {
       showToast('Hanya Pemilik yang dapat mereset data.', 'warning');
       return;
     }
-    if (!confirm('Reset seluruh data ke kondisi awal?')) return;
-    Store.resetDataAwal();
-    state.cart = [];
-    state.poItems = [];
-    performLogout('Data berhasil direset. Silakan masuk kembali.');
+    showConfirmModal({
+      title: 'Reset Data Aplikasi',
+      message: 'Reset seluruh data ke kondisi awal?',
+      confirmLabel: 'Ya, Reset Data',
+      onConfirm: () => {
+        Store.resetDataAwal();
+        state.cart = [];
+        state.poItems = [];
+        performLogout('Data berhasil direset. Silakan masuk kembali.');
+      },
+    });
   });
 
   // Event delegation on main content
@@ -4563,6 +4649,22 @@ function bindGlobalEvents() {
     }
     if (target.dataset.editMenu) {
       showMenuFormModal(target.dataset.editMenu);
+      return;
+    }
+    if (target.dataset.hapusMenu) {
+      const id = Number(target.dataset.hapusMenu);
+      const m = Store.data.menu.find((x) => Number(x.id) === id);
+      if (!m) return;
+      showConfirmModal({
+        title: 'Hapus Menu',
+        message: `Hapus menu "${m.nama}" dari daftar?`,
+        confirmLabel: 'Hapus Menu',
+        onConfirm: () => {
+          Store.hapusMenu(id);
+          state.cart = state.cart.filter((c) => Number(c.id) !== id);
+          showToast(`Menu "${m.nama}" dihapus.`, 'info');
+        },
+      });
       return;
     }
     if (target.dataset.menuInc) {
@@ -4624,14 +4726,15 @@ function bindGlobalEvents() {
     }
     if (target.id === 'btn-hapus-qris') {
       if (state.session?.role !== 'pemilik') return;
-      if (!confirm('Hapus gambar QRIS toko? Transaksi QRIS tidak dapat dilakukan sampai gambar baru diunggah.')) return;
-      try {
-        Store.hapusQris();
-        showToast('Gambar QRIS berhasil dihapus.', 'info');
-        render();
-      } catch (err) {
-        showToast(err.message, 'danger');
-      }
+      showConfirmModal({
+        title: 'Hapus Gambar QRIS',
+        message: 'Hapus gambar QRIS toko? Transaksi QRIS tidak dapat dilakukan sampai gambar baru diunggah.',
+        confirmLabel: 'Hapus QRIS',
+        onConfirm: () => {
+          Store.hapusQris();
+          showToast('Gambar QRIS berhasil dihapus.', 'info');
+        },
+      });
       return;
     }
     if (target.dataset.editRekening) {
@@ -4645,15 +4748,16 @@ function bindGlobalEvents() {
       if (state.session?.role !== 'pemilik') return;
       const rek = Store.getDaftarRekening().find((r) => r.id === Number(target.dataset.hapusRekening));
       if (!rek) return;
-      if (!confirm(`Hapus rekening ${rek.namaBank} ${rek.nomorRekening}?`)) return;
-      try {
-        Store.hapusRekening(rek.id);
-        if (Number(state.editRekeningId) === rek.id) state.editRekeningId = null;
-        showToast('Rekening bank berhasil dihapus.', 'info');
-        render();
-      } catch (err) {
-        showToast(err.message, 'danger');
-      }
+      showConfirmModal({
+        title: 'Hapus Rekening Bank',
+        message: `Hapus rekening ${rek.namaBank} ${rek.nomorRekening}?`,
+        confirmLabel: 'Hapus Rekening',
+        onConfirm: () => {
+          Store.hapusRekening(rek.id);
+          if (Number(state.editRekeningId) === rek.id) state.editRekeningId = null;
+          showToast('Rekening bank berhasil dihapus.', 'info');
+        },
+      });
       return;
     }
     if (target.dataset.cancelEditRekening !== undefined || target.id === 'btn-cancel-edit-rekening') {
@@ -4725,18 +4829,22 @@ function bindGlobalEvents() {
       showStockOpnameModal(target.dataset.quickOpname);
       return;
     }
+    if (target.dataset.editBahan) {
+      showEditBahanModal(target.dataset.editBahan);
+      return;
+    }
     if (target.dataset.hapusBahan) {
-      const bahan = Store.data.stok.find((s) => s.id === Number(target.dataset.hapusBahan));
+      const bahan = Store.data.stok.find((s) => Number(s.id) === Number(target.dataset.hapusBahan));
       if (!bahan) return;
-      if (confirm(`Hapus bahan "${bahan.nama}" dari persediaan? Riwayat mutasi tetap disimpan.`)) {
-        try {
+      showConfirmModal({
+        title: 'Hapus Bahan Baku',
+        message: `Hapus bahan "${bahan.nama}" dari persediaan?`,
+        confirmLabel: 'Hapus Bahan',
+        onConfirm: () => {
           Store.hapusBahan(bahan.id);
           showToast(`Bahan "${bahan.nama}" dihapus dari persediaan.`, 'info');
-          render();
-        } catch (err) {
-          showToast(err.message, 'danger');
-        }
-      }
+        },
+      });
       return;
     }
     if (target.dataset.scmTab) {
@@ -4790,6 +4898,79 @@ function bindGlobalEvents() {
       showPemasokModal(target.dataset.editPemasok);
       return;
     }
+    if (target.dataset.hapusPemasok) {
+      const p = Store.data.pemasok.find((x) => Number(x.id) === Number(target.dataset.hapusPemasok));
+      if (!p) return;
+      showConfirmModal({
+        title: 'Hapus Supplier',
+        message: `Hapus supplier "${p.nama}" dari direktori? Riwayat pembelian tetap tersimpan.`,
+        confirmLabel: 'Hapus Supplier',
+        onConfirm: () => {
+          Store.hapusPemasok(p.id);
+          if (Number(state.poPemasokId) === p.id) {
+            state.poPemasokId = Store.data.pemasok[0]?.id || 0;
+          }
+          showToast(`Supplier "${p.nama}" dihapus.`, 'info');
+        },
+      });
+      return;
+    }
+    if (target.dataset.hapusPo) {
+      const po = Store.data.pembelian.find((x) => Number(x.id) === Number(target.dataset.hapusPo));
+      if (!po) return;
+      showConfirmModal({
+        title: `Hapus Pembelian ${po.kode}`,
+        message: `Hapus pembelian ${po.kode} (${formatRp(po.total)})? Stok tambahan & pengeluaran terkait akan dibalikkan.`,
+        confirmLabel: 'Hapus Pembelian',
+        onConfirm: () => {
+          Store.hapusPembelian(po.id);
+          showToast(`Pembelian ${po.kode} dihapus dan stok/kas disesuaikan.`, 'info');
+        },
+      });
+      return;
+    }
+    if (target.dataset.hapusUtang) {
+      const u = Store.data.utang.find((x) => Number(x.id) === Number(target.dataset.hapusUtang));
+      if (!u) return;
+      showConfirmModal({
+        title: 'Hapus Catatan Utang',
+        message: `Hapus catatan utang "${u.pelanggan}" (${formatRp(u.jumlah)})?`,
+        confirmLabel: 'Hapus Utang',
+        onConfirm: () => {
+          Store.hapusUtang(u.id);
+          showToast(`Catatan utang ${u.pelanggan} dihapus.`, 'info');
+        },
+      });
+      return;
+    }
+    if (target.dataset.hapusArus) {
+      const a = Store.data.arusKas.find((x) => Number(x.id) === Number(target.dataset.hapusArus));
+      if (!a) return;
+      showConfirmModal({
+        title: 'Hapus Catatan Arus Kas',
+        message: `Hapus entri "${a.deskripsi}" (${formatRp(a.jumlah)}) dari arus kas?`,
+        confirmLabel: 'Hapus Entri',
+        onConfirm: () => {
+          Store.hapusArusKas(a.id);
+          showToast('Entri arus kas berhasil dihapus.', 'info');
+        },
+      });
+      return;
+    }
+    if (target.dataset.hapusKerugian) {
+      const k = Store.data.kerugian.find((x) => Number(x.id) === Number(target.dataset.hapusKerugian));
+      if (!k) return;
+      showConfirmModal({
+        title: 'Hapus Catatan Kerugian',
+        message: `Hapus catatan kerugian "${k.namaItem}" (${formatRp(k.nilai)})?`,
+        confirmLabel: 'Hapus Kerugian',
+        onConfirm: () => {
+          Store.hapusKerugian(k.id);
+          showToast('Catatan kerugian dihapus.', 'info');
+        },
+      });
+      return;
+    }
     if (target.dataset.arusFilter) {
       state.arusFilter = target.dataset.arusFilter;
       render();
@@ -4826,11 +5007,16 @@ function bindGlobalEvents() {
     if (target.id === 'btn-apply-min-all') {
       if (state.session?.role !== 'pemilik') return;
       const defMin = Store.data.pengaturan.operasional.batasMinDefault;
-      if (confirm(`Terapkan batas minimum ${defMin} ke seluruh ${Store.data.stok.length} bahan baku?`)) {
-        Store.terapkanBatasMinDefaultKeSemua();
-        showToast(`Batas minimum seluruh bahan diubah ke ${defMin}.`, 'success');
-        render();
-      }
+      showConfirmModal({
+        title: 'Terapkan Batas Minimum',
+        message: `Terapkan batas minimum ${defMin} ke seluruh ${Store.data.stok.length} bahan baku?`,
+        confirmLabel: 'Ya, Terapkan',
+        confirmClass: 'btn-primary',
+        onConfirm: () => {
+          Store.terapkanBatasMinDefaultKeSemua();
+          showToast(`Batas minimum seluruh bahan diubah ke ${defMin}.`, 'success');
+        },
+      });
       return;
     }
     if (target.id === 'btn-edit-halaman') {
@@ -4853,15 +5039,15 @@ function bindGlobalEvents() {
       if (state.session?.role !== 'pemilik') return;
       const ak = (Store.data.akun || []).find((a) => a.id === Number(target.dataset.hapusAkun));
       if (!ak) return;
-      if (confirm(`Hapus akun "${ak.nama}"?`)) {
-        try {
+      showConfirmModal({
+        title: 'Hapus Akun Pengguna',
+        message: `Hapus akun "${ak.nama}" (@${ak.username})?`,
+        confirmLabel: 'Hapus Akun',
+        onConfirm: () => {
           Store.hapusAkun(ak.id);
           showToast(`Akun "${ak.nama}" dihapus.`, 'info');
-          render();
-        } catch (err) {
-          showToast(err.message, 'danger');
-        }
-      }
+        },
+      });
       return;
     }
     if (target.id === 'btn-export-backup') {
@@ -4878,12 +5064,17 @@ function bindGlobalEvents() {
     }
     if (target.id === 'btn-pengaturan-reset-data') {
       if (state.session?.role !== 'pemilik') return;
-      if (confirm('Reset seluruh data aplikasi ke kondisi awal?')) {
-        Store.resetDataAwal();
-        state.cart = [];
-        state.poItems = [];
-        performLogout('Data berhasil direset. Silakan masuk kembali.');
-      }
+      showConfirmModal({
+        title: 'Reset Data Aplikasi',
+        message: 'Reset seluruh data aplikasi ke kondisi awal?',
+        confirmLabel: 'Ya, Reset Data',
+        onConfirm: () => {
+          Store.resetDataAwal();
+          state.cart = [];
+          state.poItems = [];
+          performLogout('Data berhasil direset. Silakan masuk kembali.');
+        },
+      });
       return;
     }
     if (target.dataset.action === 'print-page') {
@@ -5419,20 +5610,52 @@ function bindGlobalEvents() {
       setView(btn.dataset.modalNav);
       return;
     }
-    if (btn.id === 'btn-hapus-menu') {
-      const id = Number(btn.dataset.menuId);
-      const m = Store.data.menu.find((x) => x.id === id);
-      if (m && confirm(`Hapus menu "${m.nama}" dari daftar?`)) {
+    if (btn.id === 'btn-confirm-modal-ok') {
+      if (typeof activeConfirmHandler === 'function') {
         try {
-          Store.hapusMenu(id);
-          state.cart = state.cart.filter((c) => c.id !== id);
+          activeConfirmHandler();
           closeModal();
-          showToast(`Menu "${m.nama}" dihapus.`, 'info');
           render();
         } catch (err) {
-          showToast(err.message, 'danger');
+          const box = document.getElementById('confirm-modal-box');
+          if (box) showFormError(box, err.message);
+          else showToast(err.message, 'danger');
         }
       }
+      return;
+    }
+    if (btn.id === 'btn-hapus-menu') {
+      const id = Number(btn.dataset.menuId);
+      const m = Store.data.menu.find((x) => Number(x.id) === id);
+      if (!m) return;
+      showConfirmModal({
+        title: 'Hapus Menu',
+        message: `Hapus menu "${m.nama}" dari daftar?`,
+        confirmLabel: 'Hapus Menu',
+        onConfirm: () => {
+          Store.hapusMenu(id);
+          state.cart = state.cart.filter((c) => Number(c.id) !== id);
+          showToast(`Menu "${m.nama}" dihapus.`, 'info');
+        },
+      });
+      return;
+    }
+    if (btn.id === 'btn-hapus-pemasok-modal') {
+      const id = Number(btn.dataset.pemasokId);
+      const p = Store.data.pemasok.find((x) => Number(x.id) === id);
+      if (!p) return;
+      showConfirmModal({
+        title: 'Hapus Supplier',
+        message: `Hapus supplier "${p.nama}" dari direktori?`,
+        confirmLabel: 'Hapus Supplier',
+        onConfirm: () => {
+          Store.hapusPemasok(id);
+          if (Number(state.poPemasokId) === id) {
+            state.poPemasokId = Store.data.pemasok[0]?.id || 0;
+          }
+          showToast(`Supplier "${p.nama}" dihapus.`, 'info');
+        },
+      });
       return;
     }
     if (btn.id === 'btn-ubah-kasbon') {
@@ -5548,6 +5771,27 @@ function bindGlobalEvents() {
         endSubmit(form);
         closeModal();
         showToast(`Bahan "${item.nama}" ditambahkan ke persediaan.`, 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-edit-bahan') {
+      if (!beginSubmit(form)) return;
+      try {
+        const updated = Store.updateBahan(form.dataset.bahanId, {
+          nama: document.getElementById('eb-nama').value,
+          satuan: document.getElementById('eb-satuan').value,
+          minStok: document.getElementById('eb-min').value,
+          hargaBeli: document.getElementById('eb-harga').value,
+          pemakaianPerPorsi: document.getElementById('eb-porsi').value,
+        });
+        endSubmit(form);
+        closeModal();
+        showToast(`Bahan "${updated.nama}" berhasil diperbarui.`, 'success');
         render();
       } catch (err) {
         endSubmit(form);

@@ -913,7 +913,7 @@ class KedaiStore {
   }
 
   hapusMenu(menuId) {
-    const idx = this.data.menu.findIndex((x) => x.id === Number(menuId));
+    const idx = this.data.menu.findIndex((x) => Number(x.id) === Number(menuId));
     if (idx < 0) throw new Error('Menu tidak ditemukan.');
     const menu = this.data.menu[idx];
     const pesananAktif = this.data.transaksi.find(
@@ -1718,6 +1718,47 @@ class KedaiStore {
     return bahan;
   }
 
+  updateBahan(bahanId, { nama, satuan, minStok, hargaBeli, pemakaianPerPorsi }) {
+    const bahan = this.data.stok.find((x) => Number(x.id) === Number(bahanId));
+    if (!bahan) throw new Error('Bahan tidak ditemukan.');
+    const namaClean = (nama || '').trim();
+    if (!namaClean) throw new Error('Nama bahan wajib diisi.');
+    const duplicate = this.data.stok.some(
+      (s) => Number(s.id) !== bahan.id && s.nama.toLowerCase() === namaClean.toLowerCase()
+    );
+    if (duplicate) throw new Error(`Bahan "${namaClean}" sudah ada di daftar stok.`);
+
+    const minNum = Number(minStok);
+    const hargaNum = Number(hargaBeli);
+    const porsiNum = Number(pemakaianPerPorsi);
+    if (!Number.isFinite(minNum) || minNum < 0) throw new Error('Batas minimum tidak valid.');
+    if (!Number.isFinite(hargaNum) || hargaNum < 0) throw new Error('Harga beli tidak valid.');
+    if (!Number.isFinite(porsiNum) || porsiNum <= 0) throw new Error('Pemakaian per porsi harus lebih dari 0.');
+
+    const namaLama = bahan.nama;
+    bahan.nama = namaClean;
+    bahan.satuan = (satuan || bahan.satuan || 'unit').trim();
+    bahan.minStok = roundQty(minNum);
+    bahan.hargaBeli = Math.round(hargaNum);
+    bahan.pemakaianPerPorsi = roundQty(porsiNum);
+
+    if (namaLama !== namaClean) {
+      for (const m of this.data.menu) {
+        if (Array.isArray(m.stokBahan)) {
+          m.stokBahan = m.stokBahan.map((n) => (n === namaLama ? namaClean : n));
+        }
+      }
+      for (const mut of this.data.mutasiStok) {
+        if (Number(mut.bahanId) === bahan.id) {
+          mut.namaBahan = namaClean;
+        }
+      }
+    }
+
+    this.save();
+    return bahan;
+  }
+
   // ── Commands: Pemasok & Pembelian Bahan Baku (FR-04 & FR-05) ────────────────
 
   simpanPemasok(payload) {
@@ -1763,6 +1804,14 @@ class KedaiStore {
     this.data.pemasok.push(baru);
     this.save();
     return baru;
+  }
+
+  hapusPemasok(pemasokId) {
+    const idx = this.data.pemasok.findIndex((p) => Number(p.id) === Number(pemasokId));
+    if (idx < 0) throw new Error('Supplier tidak ditemukan.');
+    const [removed] = this.data.pemasok.splice(idx, 1);
+    this.save();
+    return removed;
   }
 
   catatPembelian({ pemasokId, items, catatan = '' }) {
@@ -1852,6 +1901,37 @@ class KedaiStore {
     return po;
   }
 
+  hapusPembelian(poId) {
+    const idx = this.data.pembelian.findIndex((p) => Number(p.id) === Number(poId));
+    if (idx < 0) throw new Error('Riwayat pembelian tidak ditemukan.');
+    const po = this.data.pembelian[idx];
+
+    // Kembalikan (kurangi) stok yang ditambahkan dari PO ini
+    for (const item of po.items || []) {
+      const s = this.data.stok.find((x) => Number(x.id) === Number(item.bahanId));
+      if (!s) continue;
+      const sebelum = roundQty(s.jumlah);
+      const sesudah = roundQty(Math.max(0, sebelum - (Number(item.qty) || 0)));
+      s.jumlah = sesudah;
+      this.data.mutasiStok.unshift({
+        id: nextId(this.data.mutasiStok),
+        tanggal: new Date().toISOString(),
+        bahanId: s.id,
+        namaBahan: s.nama,
+        tipe: 'opname',
+        perubahan: roundQty(sesudah - sebelum),
+        stokSebelum: sebelum,
+        stokSesudah: sesudah,
+        keterangan: `Pembatalan/hapus pembelian ${po.kode}`,
+      });
+    }
+
+    this.data.arusKas = this.data.arusKas.filter((a) => a.refId !== po.kode);
+    this.data.pembelian.splice(idx, 1);
+    this.save();
+    return po;
+  }
+
   // ── Commands: Keuangan, Utang Pelanggan & Kerugian (FR-06 & CRM) ────────────
 
   catatKasbonManual({ namaPelanggan, noHp = '', tanggal = '', rincianBarang = '', nominal = 0, catatan = '' }) {
@@ -1901,6 +1981,21 @@ class KedaiStore {
     this.data.utang.unshift(record);
     this.save();
     return record;
+  }
+
+  hapusUtang(utangId) {
+    const idx = this.data.utang.findIndex((u) => Number(u.id) === Number(utangId));
+    if (idx < 0) throw new Error('Catatan utang tidak ditemukan.');
+    const u = this.data.utang[idx];
+    const linkedTrx = u.trxId ? this.data.transaksi.find((t) => Number(t.id) === Number(u.trxId)) : null;
+    if (linkedTrx && linkedTrx.statusDapur !== 'dibatalkan' && !u.lunas) {
+      throw new Error(
+        `Utang ${u.kodeTrx} terhubung ke pesanan kasbon ${linkedTrx.kode}. Batalkan pesanan tersebut dari Antrean Dapur atau lunasi pembayarannya.`
+      );
+    }
+    this.data.utang.splice(idx, 1);
+    this.save();
+    return u;
   }
 
   bayarUtang(utangId, nominalBayar) {
@@ -2160,6 +2255,49 @@ class KedaiStore {
 
     this.save();
     return record;
+  }
+
+  hapusArusKas(arusId) {
+    const idx = this.data.arusKas.findIndex((a) => Number(a.id) === Number(arusId));
+    if (idx < 0) throw new Error('Catatan arus kas tidak ditemukan.');
+    const entry = this.data.arusKas[idx];
+    const ref = String(entry.refId || '');
+    if (ref.startsWith('TRX-') || ref.startsWith('PO-') || ref.startsWith('REF-')) {
+      throw new Error(
+        `Entri ${ref} berasal otomatis dari modul Kasir/Pembelian/Refund. Hapus atau batalkan dari modul asalnya agar laporan tetap sinkron.`
+      );
+    }
+    this.data.arusKas.splice(idx, 1);
+    this.save();
+    return entry;
+  }
+
+  hapusKerugian(kerugianId) {
+    const idx = this.data.kerugian.findIndex((k) => Number(k.id) === Number(kerugianId));
+    if (idx < 0) throw new Error('Catatan kerugian tidak ditemukan.');
+    const k = this.data.kerugian[idx];
+    if (k.bahanId && Number(k.qty) > 0) {
+      const bahan = this.data.stok.find((s) => Number(s.id) === Number(k.bahanId));
+      if (bahan) {
+        const sebelum = roundQty(bahan.jumlah);
+        const sesudah = roundQty(sebelum + Number(k.qty));
+        bahan.jumlah = sesudah;
+        this.data.mutasiStok.unshift({
+          id: nextId(this.data.mutasiStok),
+          tanggal: new Date().toISOString(),
+          bahanId: bahan.id,
+          namaBahan: bahan.nama,
+          tipe: 'opname',
+          perubahan: roundQty(sesudah - sebelum),
+          stokSebelum: sebelum,
+          stokSesudah: sesudah,
+          keterangan: `Pembatalan catatan kerugian: ${k.namaItem}`,
+        });
+      }
+    }
+    this.data.kerugian.splice(idx, 1);
+    this.save();
+    return k;
   }
 
   // ── Autentikasi, Sesi & Hak Akses (Karyawan & Pemilik) ─────────────────────
