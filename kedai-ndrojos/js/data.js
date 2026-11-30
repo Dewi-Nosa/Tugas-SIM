@@ -50,6 +50,7 @@ export function createDefaultPengaturan() {
       alamat: 'Tegal Gentan VI, Seyegan, Sleman, D.I. Yogyakarta',
       kontak: '0812-xxxx-xxxx',
       jamBuka: '09:00 – 21:00 WIB',
+      fotoProfil: '',
     },
     struk: {
       headerCatatan: 'Struk Transaksi Operasional',

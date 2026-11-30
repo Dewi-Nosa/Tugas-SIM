@@ -2598,6 +2598,7 @@ class KedaiStore {
         alamat: String(updates.alamat ?? '').trim() || '-',
         kontak: String(updates.kontak ?? '').trim() || '-',
         jamBuka: String(updates.jamBuka ?? '').trim() || '09:00 – 21:00 WIB',
+        fotoProfil: updates.fotoProfil !== undefined ? updates.fotoProfil : (this.data.pengaturan.profil.fotoProfil || ''),
       };
       this.data.meta.namaKedai = namaKedai;
     } else if (section === 'struk') {

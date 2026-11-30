@@ -276,6 +276,8 @@ function applyStoreThemeAndBranding() {
   document.title = `${namaKedai} — ${tagline}`;
   const brandTitle = document.getElementById('sidebar-brand-title');
   if (brandTitle) brandTitle.textContent = namaKedai;
+  const brandLogo = document.getElementById('sidebar-brand-logo');
+  if (brandLogo && profil.fotoProfil) brandLogo.src = profil.fotoProfil;
   document.body.dataset.density = ops.modeTampilan === 'padat' ? 'padat' : 'nyaman';
 }
 
@@ -3959,6 +3961,25 @@ function renderPengaturan() {
           </div>
           <form id="form-set-profil" class="form-grid" novalidate>
             <div class="form-error" data-form-error hidden></div>
+
+            <!-- Edit Foto Profil -->
+            <div class="field">
+              <label>Foto Profil Kedai</label>
+              <div class="profil-foto-wrap">
+                <div class="profil-foto-preview">
+                  <img id="profil-foto-preview-img" src="${escapeHtml(profil.fotoProfil || './assets/nasi-ayam.svg?v=20261201b')}" alt="Foto Profil" />
+                </div>
+                <div class="profil-foto-actions">
+                  <p class="profil-foto-hint">Foto ini tampil di sidebar samping nama kedai. Format: JPG, PNG, SVG, maks 2MB.</p>
+                  <label class="btn btn-outline btn-sm profil-foto-label" for="profil-foto-input">
+                    ${svgIcon('upload', 14)}<span>Pilih Foto</span>
+                  </label>
+                  <input type="file" id="profil-foto-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none" />
+                  ${profil.fotoProfil ? `<button type="button" class="btn btn-outline btn-sm" id="btn-hapus-foto-profil">Hapus Foto</button>` : ''}
+                </div>
+              </div>
+            </div>
+
             <div class="field">
               <label for="set-nama-kedai">Nama Kedai</label>
               <input id="set-nama-kedai" class="input" required value="${escapeHtml(profil.namaKedai)}" />
@@ -4817,6 +4838,25 @@ function bindGlobalEvents() {
       });
       return;
     }
+    if (target.id === 'btn-hapus-foto-profil') {
+      if (state.session?.role !== 'pemilik') return;
+      showConfirmModal({
+        title: 'Hapus Foto Profil',
+        message: 'Hapus foto profil kedai? Gambar default akan digunakan kembali.',
+        confirmLabel: 'Hapus Foto',
+        onConfirm: () => {
+          Store.updatePengaturanSection('profil', {
+            ...Store.data.pengaturan.profil,
+            fotoProfil: '',
+          });
+          const brandLogo = document.getElementById('sidebar-brand-logo');
+          if (brandLogo) brandLogo.src = './assets/nasi-ayam.svg?v=20261201b';
+          showToast('Foto profil berhasil dihapus.', 'info');
+          render();
+        },
+      });
+      return;
+    }
     if (target.dataset.editRekening) {
       if (state.session?.role !== 'pemilik') return;
       state.editRekeningId = Number(target.dataset.editRekening);
@@ -5354,6 +5394,41 @@ function bindGlobalEvents() {
       }
       return;
     }
+    if (t.id === 'profil-foto-input') {
+      const file = t.files?.[0];
+      t.value = '';
+      if (!file) return;
+      if (state.session?.role !== 'pemilik') {
+        showToast('Hanya Pemilik yang dapat mengubah foto profil.', 'warning');
+        return;
+      }
+      t.disabled = true;
+      (async () => {
+        try {
+          const validMime = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/svg+xml'].includes(file.type);
+          if (!validMime) throw new Error('Format gambar harus JPG, PNG, WebP, atau SVG.');
+          if (file.size > 2 * 1024 * 1024) throw new Error('Ukuran gambar maksimal 2 MB.');
+          const dataUrl = file.type === 'image/svg+xml'
+            ? await readImageAsDataUrl(file)
+            : await resizeImageFile(file, 200, 200);
+          Store.updatePengaturanSection('profil', {
+            ...Store.data.pengaturan.profil,
+            fotoProfil: dataUrl,
+          });
+          const sidebarLogo = document.getElementById('sidebar-brand-logo');
+          if (sidebarLogo) sidebarLogo.src = dataUrl;
+          const preview = document.getElementById('profil-foto-preview-img');
+          if (preview) preview.src = dataUrl;
+          showToast('Foto profil berhasil diperbarui.', 'success');
+          render();
+        } catch (err) {
+          showToast(err.message, 'danger');
+        } finally {
+          t.disabled = false;
+        }
+      })();
+      return;
+    }
     if (t.id === 'input-qris') {
       const file = t.files?.[0];
       t.value = '';
@@ -5549,6 +5624,7 @@ function bindGlobalEvents() {
           alamat: document.getElementById('set-alamat').value,
           kontak: document.getElementById('set-kontak').value,
           jamBuka: document.getElementById('set-jam').value,
+          fotoProfil: Store.data.pengaturan.profil.fotoProfil || '',
         });
         endSubmit(form);
         showToast('Profil kedai berhasil diperbarui.', 'success');
