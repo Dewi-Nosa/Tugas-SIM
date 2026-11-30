@@ -23,7 +23,7 @@ Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiN
 4. **Stok & Stock Opname (`FR-02`, `FR-03`)** — Pemakaian bahan otomatis saat pesanan masuk dapur, catat pemakaian produksi manual, stock opname berkala, edit batas minimum, notifikasi stok menipis, dan riwayat mutasi stok.
 5. **Supplier & Pembelian (`FR-04`, `FR-05` — SCM)** — Akses cepat dari topbar, dashboard, bottom bar HP, dan halaman stok; **Suggestion Supplier Otomatis** berdasarkan stok menipis, harga termurah, layanan antar, dan rating; direktori kontak PIC & nomor dummy dengan tombol salin dan template pesan order otomatis; perbandingan harga antar-supplier; serta pencatatan pembelian yang otomatis menambah stok dan mencatat pengeluaran.
 6. **Keuangan & Kasbon (`FR-06` & CRM)** — Buku arus kas terpadu (pemasukan otomatis dari kasir & pelunasan kasbon, pengeluaran kulakan & operasional), pencatatan kerugian, serta pengelolaan utang & riwayat pelanggan.
-7. **Laporan Terintegrasi (`FR-07`)** — Laporan Laba/Rugi, Penjualan & Menu Terlaris, Persediaan Bahan, Arus Kas, dan Utang Pelanggan dengan filter periode, cetak laporan, serta ekspor CSV.
+7. **Laporan Terintegrasi (`FR-07`)** — Disajikan dalam beberapa *section* yang simpel dan mudah diakses (**Laba Rugi & Arus Kas**, **Penjualan & Menu**, **Persediaan & Pembelian**, **Utang Pelanggan**, dan **Semua Section**) lengkap dengan **diagram garis** tren arus kas & penjualan, ringkasan per kategori, filter periode, cetak laporan, serta ekspor CSV.
 
 ## 📂 Struktur Berkas
 

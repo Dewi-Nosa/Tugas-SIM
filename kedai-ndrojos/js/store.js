@@ -465,6 +465,7 @@ class KedaiStore {
     const omzetTransaksiLunas = trxFiltered
       .filter((t) => isStatusLunas(t.statusBayar))
       .reduce((sum, t) => sum + t.total, 0);
+    const pembelianFiltered = this.data.pembelian.filter((po) => isInPeriod(po.tanggal, periode));
 
     return {
       pemasukan,
@@ -479,11 +480,14 @@ class KedaiStore {
       kerugianFiltered,
       utangPeriode,
       trxFiltered,
+      pembelianFiltered,
     };
   }
 
   getTopMenus(limit = 5, periode = 'semua') {
-    const trxList = this.data.transaksi.filter((t) => isInPeriod(t.tanggal, periode));
+    const trxList = this.data.transaksi.filter(
+      (t) => t.statusDapur !== 'dibatalkan' && isInPeriod(t.tanggal, periode)
+    );
     const stats = new Map();
     for (const t of trxList) {
       for (const it of t.items || []) {
@@ -519,11 +523,20 @@ class KedaiStore {
       const pengeluaran = this.data.arusKas
         .filter((a) => a.tipe === 'pengeluaran' && new Date(a.tanggal).toDateString() === key)
         .reduce((s, a) => s + a.jumlah, 0);
+      const penjualan = this.data.transaksi
+        .filter(
+          (t) =>
+            t.statusDapur !== 'dibatalkan' &&
+            isStatusLunas(t.statusBayar) &&
+            new Date(t.tanggal).toDateString() === key
+        )
+        .reduce((s, t) => s + t.total, 0);
       result.push({
         label: d.toLocaleDateString('id-ID', { weekday: 'short' }),
         tanggal: d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
         pemasukan,
         pengeluaran,
+        penjualan,
       });
     }
     return result;

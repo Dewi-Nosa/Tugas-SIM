@@ -56,6 +56,7 @@ const state = {
   poCatatan: '',
   arusFilter: 'semua',
   laporanPeriode: 'semua',
+  laporanSection: 'laba_rugi', // 'laba_rugi' | 'penjualan' | 'persediaan' | 'utang' | 'semua'
   notifOpen: false,
   weather: {
     status: 'loading', // 'loading' | 'ready' | 'error'
@@ -2796,41 +2797,36 @@ function renderKeuangan() {
   `;
 }
 
-function renderLaporan() {
-  const r = Store.getRingkasanKeuangan(state.laporanPeriode);
-  const lowStok = Store.getNotifikasiStok();
-
-  const menuStats = new Map();
-  for (const t of r.trxFiltered) {
-    for (const it of t.items) {
-      const prev = menuStats.get(it.nama) || { nama: it.nama, qty: 0, omzet: 0 };
-      prev.qty += it.qty;
-      prev.omzet += it.subtotal;
-      menuStats.set(it.nama, prev);
-    }
+function getRekapKategoriArus(arusFiltered) {
+  const masukMap = new Map();
+  const keluarMap = new Map();
+  for (const a of arusFiltered) {
+    const target = a.tipe === 'pemasukan' ? masukMap : keluarMap;
+    target.set(a.kategori, (target.get(a.kategori) || 0) + a.jumlah);
   }
-  const topMenus = Array.from(menuStats.values()).sort((a, b) => b.qty - a.qty);
-  const nilaiAsetStok = Store.data.stok.reduce((s, b) => s + (b.jumlah * (b.hargaBeli || 0)), 0);
+  return {
+    pemasukan: Array.from(masukMap.entries()).map(([kategori, total]) => ({ kategori, total })),
+    pengeluaran: Array.from(keluarMap.entries()).map(([kategori, total]) => ({ kategori, total })),
+  };
+}
+
+function renderLaporanLabaRugiSection(r, arusHarian) {
+  const rekap = getRekapKategoriArus(r.arusFiltered);
+  const marginPct = r.pemasukan > 0 ? Math.round((r.labaRugi / r.pemasukan) * 100) : 0;
 
   return `
-    <div class="card no-print" style="margin-bottom:18px;">
-      <div class="card-header" style="margin:0;">
-        <div class="tabs" style="margin:0;">
-          <button class="tab-btn ${state.laporanPeriode === 'hari' ? 'active' : ''}" data-lap-periode="hari">Hari Ini</button>
-          <button class="tab-btn ${state.laporanPeriode === 'minggu' ? 'active' : ''}" data-lap-periode="minggu">7 Hari Terakhir</button>
-          <button class="tab-btn ${state.laporanPeriode === 'bulan' ? 'active' : ''}" data-lap-periode="bulan">Bulan Ini</button>
-          <button class="tab-btn ${state.laporanPeriode === 'semua' ? 'active' : ''}" data-lap-periode="semua">Semua Data</button>
-        </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-outline btn-sm" id="btn-export-csv">${svgIcon('download', 14)}<span>Ekspor CSV</span></button>
-          <button class="btn btn-primary btn-sm" data-action="print-page">${svgIcon('printer', 14)}<span>Cetak Laporan</span></button>
-        </div>
-      </div>
-    </div>
-
     <section class="card" style="margin-bottom:18px;">
-      <div class="card-header"><h2 class="card-title">1. Laporan Laba / Rugi &amp; Kondisi Keuangan</h2></div>
-      <div class="grid grid-kpi">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('trending', 17)}</span>Laporan Laba / Rugi &amp; Arus Kas</h2>
+          <small class="card-sub">Rumus: Pemasukan − Pengeluaran − Kerugian (Margin: ${marginPct}%)</small>
+        </div>
+        <span class="badge ${r.labaRugi >= 0 ? 'badge-success' : 'badge-danger'}">
+          ${r.labaRugi >= 0 ? 'Surplus / Untung' : 'Defisit / Rugi'}
+        </span>
+      </div>
+
+      <div class="grid grid-kpi" style="margin-bottom:18px;">
         <div class="kpi-card accent-success">
           <span class="kpi-label">Pemasukan</span>
           <span class="kpi-value success">${formatRp(r.pemasukan)}</span>
@@ -2848,64 +2844,71 @@ function renderLaporan() {
           <span class="kpi-value ${r.labaRugi >= 0 ? 'success' : 'danger'}">${formatRp(r.labaRugi)}</span>
         </div>
       </div>
-    </section>
 
-    <div class="grid grid-2" style="margin-bottom:18px;">
-      <section class="card">
-        <div class="card-header">
-          <h2 class="card-title">2. Laporan Penjualan &amp; Menu Terlaris</h2>
-          <span class="badge badge-info">${r.jumlahTransaksi} Transaksi</span>
+      <div class="grid grid-2">
+        <div class="card" style="box-shadow:none;">
+          <div class="card-header">
+            <h3 class="card-title">Diagram Garis Pemasukan vs Pengeluaran</h3>
+            <div class="chart-legend">
+              <span><i class="legend-dot income"></i>Masuk</span>
+              <span><i class="legend-dot expense"></i>Keluar</span>
+            </div>
+          </div>
+          ${renderLineChartSvg(
+            arusHarian.map((d) => d.label),
+            [
+              { name: 'Pemasukan', color: '#059669', data: arusHarian.map((d) => d.pemasukan) },
+              { name: 'Pengeluaran', color: '#dc2626', data: arusHarian.map((d) => d.pengeluaran) },
+            ],
+            'lap-aruskas'
+          )}
         </div>
-        <div class="table-wrap">
-          <table style="min-width:380px;">
-            <thead><tr><th>Menu</th><th class="num">Terjual</th><th class="num">Nilai</th></tr></thead>
-            <tbody>
-              ${topMenus.length === 0 ? `<tr><td colspan="3" style="color:var(--text-muted);">Belum ada penjualan pada periode ini.</td></tr>` : topMenus.map((m) => `
+
+        <div class="card" style="box-shadow:none;">
+          <div class="card-header">
+            <h3 class="card-title">Ringkasan Laba / Rugi per Kategori</h3>
+          </div>
+          <div class="table-wrap">
+            <table style="min-width:340px;">
+              <thead><tr><th>Komponen</th><th>Kelompok</th><th class="num">Nominal</th></tr></thead>
+              <tbody>
+                ${rekap.pemasukan.map((k) => `
+                  <tr>
+                    <td>${escapeHtml(k.kategori)}</td>
+                    <td><span class="badge badge-success">Pemasukan</span></td>
+                    <td class="num">+${formatRp(k.total)}</td>
+                  </tr>
+                `).join('')}
+                ${rekap.pengeluaran.map((k) => `
+                  <tr>
+                    <td>${escapeHtml(k.kategori)}</td>
+                    <td><span class="badge badge-danger">Pengeluaran</span></td>
+                    <td class="num">-${formatRp(k.total)}</td>
+                  </tr>
+                `).join('')}
                 <tr>
-                  <td><strong>${escapeHtml(m.nama)}</strong></td>
-                  <td class="num">${m.qty} porsi</td>
-                  <td class="num">${formatRp(m.omzet)}</td>
+                  <td>Kerugian / Bahan Rusak</td>
+                  <td><span class="badge badge-warning">Kerugian</span></td>
+                  <td class="num">-${formatRp(r.totalKerugian)}</td>
                 </tr>
-              `).join('')}
-            </tbody>
-          </table>
+                <tr>
+                  <td><strong>Laba / Rugi Bersih</strong></td>
+                  <td><span class="badge ${r.labaRugi >= 0 ? 'badge-success' : 'badge-danger'}">Hasil</span></td>
+                  <td class="num"><strong>${formatRp(r.labaRugi)}</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-      </section>
+      </div>
 
-      <section class="card">
-        <div class="card-header">
-          <h2 class="card-title">3. Laporan Persediaan Bahan Baku</h2>
-          <span class="badge ${lowStok.length > 0 ? 'badge-danger' : 'badge-success'}">${lowStok.length} Menipis</span>
-        </div>
-        <p style="margin:0 0 10px;font-size:0.86rem;color:var(--text-muted);">
-          Estimasi total nilai stok tersimpan: <strong>${formatRp(nilaiAsetStok)}</strong>
-        </p>
+      <div style="margin-top:16px;">
+        <h3 class="card-title" style="margin-bottom:10px;">Rincian Transaksi Arus Kas (${r.arusFiltered.length})</h3>
         <div class="table-wrap" style="max-height:260px;overflow-y:auto;">
-          <table style="min-width:380px;">
-            <thead><tr><th>Bahan</th><th class="num">Sisa</th><th class="num">Min</th><th>Status</th></tr></thead>
-            <tbody>
-              ${Store.data.stok.map((s) => `
-                <tr>
-                  <td>${escapeHtml(s.nama)}</td>
-                  <td class="num">${s.jumlah} ${escapeHtml(s.satuan)}</td>
-                  <td class="num">${s.minStok}</td>
-                  <td>${s.jumlah <= s.minStok ? '<span class="badge badge-danger">Menipis</span>' : '<span class="badge badge-success">Aman</span>'}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-
-    <div class="grid grid-2">
-      <section class="card">
-        <div class="card-header"><h2 class="card-title">4. Rincian Pemasukan &amp; Pengeluaran</h2></div>
-        <div class="table-wrap" style="max-height:280px;overflow-y:auto;">
-          <table style="min-width:420px;">
+          <table style="min-width:480px;">
             <thead><tr><th>Waktu</th><th>Kategori</th><th>Deskripsi</th><th class="num">Nominal</th></tr></thead>
             <tbody>
-              ${r.arusFiltered.map((a) => `
+              ${r.arusFiltered.length === 0 ? `<tr><td colspan="4" style="color:var(--text-muted);">Belum ada arus kas pada periode ini.</td></tr>` : r.arusFiltered.map((a) => `
                 <tr>
                   <td>${escapeHtml(formatTanggal(a.tanggal))}</td>
                   <td>${escapeHtml(a.kategori)}</td>
@@ -2916,30 +2919,239 @@ function renderLaporan() {
             </tbody>
           </table>
         </div>
-      </section>
+      </div>
+    </section>
+  `;
+}
 
-      <section class="card">
-        <div class="card-header">
-          <h2 class="card-title">5. Laporan Utang Pelanggan</h2>
-          <span class="badge badge-warning">Aktif: ${formatRp(r.piutangAktif)}</span>
+function renderLaporanPenjualanSection(r, arusHarian, topMenus) {
+  const trxNonBatal = r.trxFiltered.filter((t) => t.statusDapur !== 'dibatalkan');
+  const rataRata = trxNonBatal.length > 0 ? Math.round(r.omzetTransaksiLunas / trxNonBatal.length) : 0;
+
+  return `
+    <section class="card" style="margin-bottom:18px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('award', 17)}</span>Laporan Penjualan &amp; Menu Terlaris</h2>
+          <small class="card-sub">Performa penjualan dan peringkat menu pada periode terpilih</small>
         </div>
-        <div class="table-wrap" style="max-height:280px;overflow-y:auto;">
-          <table style="min-width:400px;">
-            <thead><tr><th>Pelanggan</th><th>Tanggal</th><th class="num">Sisa</th><th>Status</th></tr></thead>
-            <tbody>
-              ${Store.data.utang.map((u) => `
-                <tr>
-                  <td><strong>${escapeHtml(u.pelanggan)}</strong></td>
-                  <td>${escapeHtml(formatTanggal(u.tanggal, false))}</td>
-                  <td class="num">${formatRp(u.sisa)}</td>
-                  <td>${u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
+        <span class="badge badge-info">${trxNonBatal.length} Pesanan</span>
+      </div>
+
+      <div class="grid grid-kpi" style="margin-bottom:18px;">
+        <div class="kpi-card accent-info">
+          <span class="kpi-label">Total Pesanan Aktif/Selesai</span>
+          <span class="kpi-value info">${trxNonBatal.length}</span>
         </div>
-      </section>
+        <div class="kpi-card accent-primary">
+          <span class="kpi-label">Omzet Penjualan Lunas</span>
+          <span class="kpi-value primary">${formatRp(r.omzetTransaksiLunas)}</span>
+        </div>
+        <div class="kpi-card accent-success">
+          <span class="kpi-label">Rata-rata per Pesanan</span>
+          <span class="kpi-value success">${formatRp(rataRata)}</span>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card" style="box-shadow:none;">
+          <div class="card-header">
+            <h3 class="card-title">Diagram Garis Tren Penjualan</h3>
+          </div>
+          ${renderLineChartSvg(
+            arusHarian.map((d) => d.label),
+            [{ name: 'Penjualan Lunas', color: '#d9480f', data: arusHarian.map((d) => d.penjualan) }],
+            'lap-sales'
+          )}
+        </div>
+
+        <div class="card" style="box-shadow:none;">
+          <div class="card-header">
+            <h3 class="card-title">Daftar Menu Terlaris (${topMenus.length})</h3>
+          </div>
+          <div class="table-wrap" style="max-height:260px;overflow-y:auto;">
+            <table style="min-width:360px;">
+              <thead><tr><th>#</th><th>Menu</th><th class="num">Terjual</th><th class="num">Omzet</th></tr></thead>
+              <tbody>
+                ${topMenus.length === 0 ? `<tr><td colspan="4" style="color:var(--text-muted);">Belum ada penjualan pada periode ini.</td></tr>` : topMenus.map((m, idx) => `
+                  <tr>
+                    <td>${idx + 1}</td>
+                    <td><strong>${escapeHtml(m.nama)}</strong></td>
+                    <td class="num">${m.qty} porsi</td>
+                    <td class="num">${formatRp(m.omzet)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderLaporanPersediaanSection(r, lowStok, nilaiAsetStok) {
+  const totalBelanja = r.pembelianFiltered.reduce((s, po) => s + po.total, 0);
+
+  return `
+    <section class="card" style="margin-bottom:18px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('box', 17)}</span>Laporan Persediaan &amp; Pembelian Bahan</h2>
+          <small class="card-sub">Kondisi stok saat ini dan riwayat pembelian ke supplier</small>
+        </div>
+        <span class="badge ${lowStok.length > 0 ? 'badge-danger' : 'badge-success'}">${lowStok.length} Menipis</span>
+      </div>
+
+      <div class="grid grid-kpi" style="margin-bottom:18px;">
+        <div class="kpi-card accent-neutral">
+          <span class="kpi-label">Total Jenis Bahan</span>
+          <span class="kpi-value">${Store.data.stok.length} Bahan</span>
+        </div>
+        <div class="kpi-card accent-warning">
+          <span class="kpi-label">Stok Menipis / Habis</span>
+          <span class="kpi-value ${lowStok.length > 0 ? 'danger' : 'success'}">${lowStok.length} Bahan</span>
+        </div>
+        <div class="kpi-card accent-primary">
+          <span class="kpi-label">Estimasi Nilai Aset Stok</span>
+          <span class="kpi-value primary">${formatRp(nilaiAsetStok)}</span>
+        </div>
+        <div class="kpi-card accent-info">
+          <span class="kpi-label">Total Pembelian Supplier</span>
+          <span class="kpi-value info">${formatRp(totalBelanja)}</span>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card" style="box-shadow:none;">
+          <div class="card-header"><h3 class="card-title">Posisi Stok Bahan Baku</h3></div>
+          <div class="table-wrap" style="max-height:270px;overflow-y:auto;">
+            <table style="min-width:380px;">
+              <thead><tr><th>Bahan</th><th class="num">Sisa</th><th class="num">Min</th><th>Status</th></tr></thead>
+              <tbody>
+                ${Store.data.stok.map((s) => {
+                  const st = getStatusStok(s.jumlah, s.minStok);
+                  return `
+                    <tr>
+                      <td>${escapeHtml(s.nama)}</td>
+                      <td class="num">${s.jumlah} ${escapeHtml(s.satuan)}</td>
+                      <td class="num">${s.minStok}</td>
+                      <td><span class="badge ${st.cls}">${st.label}</span></td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="box-shadow:none;">
+          <div class="card-header"><h3 class="card-title">Riwayat Pembelian Supplier (${r.pembelianFiltered.length})</h3></div>
+          <div class="table-wrap" style="max-height:270px;overflow-y:auto;">
+            <table style="min-width:380px;">
+              <thead><tr><th>Kode</th><th>Supplier</th><th class="num">Total</th></tr></thead>
+              <tbody>
+                ${r.pembelianFiltered.length === 0 ? `<tr><td colspan="3" style="color:var(--text-muted);">Belum ada pembelian pada periode ini.</td></tr>` : r.pembelianFiltered.map((po) => `
+                  <tr>
+                    <td><strong>${escapeHtml(po.kode)}</strong><br/><small style="color:var(--text-muted);">${escapeHtml(formatTanggal(po.tanggal, false))}</small></td>
+                    <td>${escapeHtml(po.namaPemasok)}</td>
+                    <td class="num"><strong>${formatRp(po.total)}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderLaporanUtangSection(utangStats) {
+  return `
+    <section class="card" style="margin-bottom:18px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Laporan Utang Pelanggan (Kasbon)</h2>
+          <small class="card-sub">Pantauan piutang pelanggan aktif dan yang sudah lunas</small>
+        </div>
+        <span class="badge badge-warning">Aktif: ${formatRp(utangStats.totalBelumLunas)}</span>
+      </div>
+
+      <div class="grid grid-kpi" style="margin-bottom:18px;">
+        <div class="kpi-card accent-danger">
+          <span class="kpi-label">Total Utang Belum Lunas</span>
+          <span class="kpi-value danger">${formatRp(utangStats.totalBelumLunas)}</span>
+        </div>
+        <div class="kpi-card accent-warning">
+          <span class="kpi-label">Pelanggan Belum Lunas</span>
+          <span class="kpi-value warning">${utangStats.jumlahPelangganBelumLunas} Pelanggan</span>
+        </div>
+        <div class="kpi-card accent-success">
+          <span class="kpi-label">Total Berhasil Ditagih</span>
+          <span class="kpi-value success">${formatRp(utangStats.totalBerhasilDitagih)}</span>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="max-height:300px;overflow-y:auto;">
+        <table style="min-width:480px;">
+          <thead><tr><th>Pelanggan</th><th>Tanggal</th><th class="num">Total</th><th class="num">Dibayar</th><th class="num">Sisa</th><th>Status</th></tr></thead>
+          <tbody>
+            ${Store.data.utang.length === 0 ? `<tr><td colspan="6" style="color:var(--text-muted);">Belum ada catatan utang pelanggan.</td></tr>` : Store.data.utang.map((u) => `
+              <tr>
+                <td><strong>${escapeHtml(u.pelanggan)}</strong></td>
+                <td>${escapeHtml(formatTanggal(u.tanggal, false))}</td>
+                <td class="num">${formatRp(u.jumlah)}</td>
+                <td class="num">${formatRp(u.dibayar)}</td>
+                <td class="num"><strong>${formatRp(u.sisa)}</strong></td>
+                <td>${u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+}
+
+function renderLaporan() {
+  const r = Store.getRingkasanKeuangan(state.laporanPeriode);
+  const lowStok = Store.getNotifikasiStok();
+  const topMenus = Store.getTopMenus(50, state.laporanPeriode);
+  const utangStats = Store.getStatistikUtang();
+  const arusHarian = Store.getArusKasHarian(7);
+  const nilaiAsetStok = Store.data.stok.reduce((s, b) => s + (b.jumlah * (b.hargaBeli || 0)), 0);
+
+  const sec = state.laporanSection;
+
+  return `
+    <div class="card no-print" style="margin-bottom:16px;">
+      <div class="card-header" style="margin-bottom:12px;">
+        <div class="tabs" style="margin:0;">
+          <button class="tab-btn ${state.laporanPeriode === 'hari' ? 'active' : ''}" data-lap-periode="hari">Hari Ini</button>
+          <button class="tab-btn ${state.laporanPeriode === 'minggu' ? 'active' : ''}" data-lap-periode="minggu">7 Hari Terakhir</button>
+          <button class="tab-btn ${state.laporanPeriode === 'bulan' ? 'active' : ''}" data-lap-periode="bulan">Bulan Ini</button>
+          <button class="tab-btn ${state.laporanPeriode === 'semua' ? 'active' : ''}" data-lap-periode="semua">Semua Data</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-outline btn-sm" id="btn-export-csv">${svgIcon('download', 14)}<span>Ekspor CSV</span></button>
+          <button class="btn btn-primary btn-sm" data-action="print-page">${svgIcon('printer', 14)}<span>Cetak Laporan</span></button>
+        </div>
+      </div>
+
+      <div class="tabs" style="margin:0;" role="tablist" aria-label="Section Laporan">
+        <button class="tab-btn ${sec === 'laba_rugi' ? 'active' : ''}" data-lap-section="laba_rugi">Laba Rugi &amp; Arus Kas</button>
+        <button class="tab-btn ${sec === 'penjualan' ? 'active' : ''}" data-lap-section="penjualan">Penjualan &amp; Menu</button>
+        <button class="tab-btn ${sec === 'persediaan' ? 'active' : ''}" data-lap-section="persediaan">Persediaan &amp; Pembelian</button>
+        <button class="tab-btn ${sec === 'utang' ? 'active' : ''}" data-lap-section="utang">Utang Pelanggan</button>
+        <button class="tab-btn ${sec === 'semua' ? 'active' : ''}" data-lap-section="semua">Semua Section</button>
+      </div>
     </div>
+
+    ${sec === 'laba_rugi' || sec === 'semua' ? renderLaporanLabaRugiSection(r, arusHarian) : ''}
+    ${sec === 'penjualan' || sec === 'semua' ? renderLaporanPenjualanSection(r, arusHarian, topMenus) : ''}
+    ${sec === 'persediaan' || sec === 'semua' ? renderLaporanPersediaanSection(r, lowStok, nilaiAsetStok) : ''}
+    ${sec === 'utang' || sec === 'semua' ? renderLaporanUtangSection(utangStats) : ''}
   `;
 }
 
@@ -3269,6 +3481,11 @@ function bindGlobalEvents() {
     }
     if (target.dataset.lapPeriode) {
       state.laporanPeriode = target.dataset.lapPeriode;
+      render();
+      return;
+    }
+    if (target.dataset.lapSection) {
+      state.laporanSection = target.dataset.lapSection;
       render();
       return;
     }
