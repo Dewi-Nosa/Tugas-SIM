@@ -1,4 +1,4 @@
-import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok } from './store.js';
+import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js';
 
 const VIEW_META = {
   dashboard: {
@@ -320,7 +320,7 @@ function getLabelStatusBayar(status) {
     belum_bayar: { text: 'Belum Bayar', cls: 'badge-danger' },
     kasbon:      { text: 'Kasbon', cls: 'badge-warning' },
   };
-  return map[status] || { text: status, cls: 'badge-muted' };
+  return map[normalizeStatusBayar(status)] || { text: status, cls: 'badge-muted' };
 }
 
 function getLabelMetodeBayar(metode) {
@@ -329,6 +329,9 @@ function getLabelMetodeBayar(metode) {
     qris: 'QRIS',
     transfer: 'Transfer Bank',
     kasbon: 'Kasbon',
+    utang: 'Kasbon',
+    piutang: 'Kasbon',
+    dp: 'Kasbon',
     belum_bayar: 'Belum Bayar',
   };
   return map[metode] || 'Tunai';
@@ -662,7 +665,7 @@ function showStrukModal(trxId) {
       `).join('')}
       <hr class="receipt-hr" />
       <div class="receipt-line"><strong>Total</strong><strong>${formatRp(trx.total)}</strong></div>
-      ${trx.statusBayar === 'lunas' ? `
+      ${normalizeStatusBayar(trx.statusBayar) === 'lunas' ? `
         <div class="receipt-line"><span>Dibayar</span><span>${formatRp(trx.bayar)}</span></div>
         <div class="receipt-line"><span>Kembalian</span><span>${formatRp(trx.kembalian)}</span></div>
       ` : ''}
@@ -1040,8 +1043,8 @@ function showBatalPesananModal(trxId) {
           ? 'Pesanan ini sudah masuk dapur. Stok TIDAK akan dikembalikan.'
           : 'Pesanan ini masih menunggu. Stok yang sudah terpotong akan dikembalikan tepat satu kali.'}
       </div>
-      ${trx.statusBayar === 'lunas' ? '<div class="ticket-note">Pesanan sudah lunas. Pembatalan tidak otomatis mengembalikan uang; catat pengembalian dana secara manual jika diperlukan.</div>' : ''}
-      ${trx.statusBayar === 'kasbon' ? '<div class="ticket-note">Pesanan kasbon: sisa utang pelanggan akan ikut dibatalkan.</div>' : ''}
+      ${trx.statusBayar === 'lunas' || normalizeStatusBayar(trx.statusBayar) === 'lunas' ? '<div class="ticket-note">Pesanan sudah lunas. Pembatalan tidak otomatis mengembalikan uang; catat pengembalian dana secara manual jika diperlukan.</div>' : ''}
+      ${normalizeStatusBayar(trx.statusBayar) === 'kasbon' ? '<div class="ticket-note">Pesanan kasbon: sisa utang pelanggan akan ikut dibatalkan.</div>' : ''}
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn btn-outline" data-action="close-modal">Tidak Jadi</button>
         <button type="submit" class="btn btn-danger">Konfirmasi Batalkan</button>
@@ -1164,7 +1167,7 @@ function renderDashboard() {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const key = d.toDateString();
     const total = Store.data.transaksi
-      .filter((t) => new Date(t.tanggal).toDateString() === key && t.statusBayar === 'lunas')
+      .filter((t) => new Date(t.tanggal).toDateString() === key && normalizeStatusBayar(t.statusBayar) === 'lunas')
       .reduce((s, t) => s + t.total, 0);
     days.push({
       label: d.toLocaleDateString('id-ID', { weekday: 'short' }),
@@ -1827,8 +1830,8 @@ function renderDapur() {
                   ${t.catatan ? `<div class="ticket-note">Catatan: ${escapeHtml(t.catatan)}</div>` : ''}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
                     ${col.next ? `<button class="btn btn-primary btn-sm" data-dapur-next="${t.id}" data-status="${col.next}">${col.nextLabel}</button>` : ''}
-                    ${t.statusDapur !== 'selesai' ? `<button class="btn btn-danger btn-sm" data-dapur-batal="${t.id}">Batalkan</button>` : ''}
-                    ${t.statusBayar === 'belum_bayar' ? `<button class="btn btn-success btn-sm" data-open-bayar="${t.id}">Bayar (${formatRp(t.total)})</button>` : ''}
+                    ${(t.statusDapur !== 'selesai' && t.statusDapur !== 'dibatalkan') ? `<button class="btn btn-danger btn-sm" data-dapur-batal="${t.id}">Batalkan</button>` : ''}
+                    ${normalizeStatusBayar(t.statusBayar) === 'belum_bayar' ? `<button class="btn btn-success btn-sm" data-open-bayar="${t.id}">Bayar (${formatRp(t.total)})</button>` : ''}
                     <button class="btn btn-outline btn-sm" data-open-struk="${t.id}">Struk</button>
                   </div>
                 </article>
@@ -1857,7 +1860,7 @@ function renderDapur() {
                   <td>${escapeHtml(formatTanggal(t.tanggalBatal))}</td>
                   <td>
                     <span class="badge badge-danger">
-                      ${t.jenisBatal === 'sebelum_dimask' ? 'Batal Sebelum Dimasak' : 'Batal Setelah Dimasak'}
+                      ${(t.jenisBatal === 'sebelum_dimasak' || t.jenisBatal === 'sebelum_dimask') ? 'Batal Sebelum Dimasak' : 'Batal Setelah Dimasak'}
                     </span>
                   </td>
                   <td>${escapeHtml(t.alasanBatal || '-')}</td>
@@ -2182,6 +2185,7 @@ function renderScm() {
 function renderKeuangan() {
   const r = Store.getRingkasanKeuangan('semua');
   const saldoKas = Store.getSaldoKas();
+  const refundable = Store.getTransaksiRefundable();
   const arusList = r.arusFiltered.filter((a) => state.arusFilter === 'semua' || a.tipe === state.arusFilter);
 
   return `
@@ -2306,6 +2310,36 @@ function renderKeuangan() {
         </form>
       </section>
     </div>
+
+    <section class="card" style="margin-bottom:18px;">
+      <div class="card-header"><h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Koreksi / Refund Transaksi</h2></div>
+      ${refundable.length === 0 ? `
+        <p style="color:var(--text-muted);margin:0;">Belum ada dana transaksi yang bisa direfund. Refund hanya untuk transaksi yang sudah masuk kas.</p>
+      ` : `
+        <form id="form-refund" class="form-grid" novalidate>
+          <div class="form-error" data-form-error hidden></div>
+          <div class="field">
+            <label for="rf-trx">Transaksi <span style="color:var(--danger);">*</span></label>
+            <select id="rf-trx" class="select" required>
+              <option value="">— Pilih Transaksi —</option>
+              ${refundable.map(({ trx, sisa }) => `<option value="${trx.id}">${escapeHtml(trx.kode)} — ${escapeHtml(trx.namaPelanggan)} (sisa ${formatRp(sisa)})</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="rf-nominal">Nominal Refund (Rp) <span style="color:var(--danger);">*</span></label>
+              <input id="rf-nominal" class="input" type="number" min="1" step="1" required placeholder="10000" />
+            </div>
+            <div class="field">
+              <label for="rf-alasan">Alasan <span style="color:var(--danger);">*</span></label>
+              <input id="rf-alasan" class="input" required placeholder="Contoh: Pesanan dibatalkan" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-danger">Catat Refund</button>
+          <small style="color:var(--text-muted);">Refund dicatat sebagai pengeluaran dan mengurangi saldo kas. Nominal dibatasi dana yang sudah masuk.</small>
+        </form>
+      `}
+    </section>
 
     <section class="card">
       <div class="card-header">
@@ -2994,6 +3028,24 @@ function bindGlobalEvents() {
         render();
       } catch (err) {
         showToast(err.message, 'danger');
+      }
+      return;
+    }
+
+    if (form.id === 'form-refund') {
+      if (!beginSubmit(form)) return;
+      try {
+        const res = Store.catatRefund({
+          trxId: document.getElementById('rf-trx').value,
+          nominal: document.getElementById('rf-nominal').value,
+          alasan: document.getElementById('rf-alasan').value,
+        });
+        endSubmit(form);
+        showToast(`Refund ${formatRp(res.entry.jumlah)} untuk ${res.trx.kode} dicatat.`, 'warning');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
       }
       return;
     }

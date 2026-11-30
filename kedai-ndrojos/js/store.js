@@ -11,6 +11,24 @@ export function getStatusStok(jumlah, minStok) {
   return { key: 'aman', label: 'Aman', cls: 'badge-success' };
 }
 
+/**
+ * Normalisasi status pembayaran ke kontrak kanonik repo:
+ * `lunas`, `belum_bayar`, atau `kasbon`.
+ * Nilai alias dari data lama/modul lain tetap aman dibaca tanpa mengubah alur kasir.
+ */
+export function normalizeStatusBayar(status) {
+  const s = String(status || '').trim().toLowerCase();
+  if (['lunas', 'paid', 'selesai_bayar'].includes(s)) return 'lunas';
+  if (['kasbon', 'utang', 'piutang', 'dp', 'down_payment', 'sebagian', 'partial'].includes(s)) {
+    return 'kasbon';
+  }
+  return 'belum_bayar';
+}
+
+export function isStatusLunas(status) {
+  return normalizeStatusBayar(status) === 'lunas';
+}
+
 export function formatRp(angka) {
   const n = Math.round(Number(angka) || 0);
   const abs = Math.abs(n).toLocaleString('id-ID');
@@ -124,11 +142,21 @@ class KedaiStore {
       ...p,
       noHp: p.noHp || '',
     }));
-    this.data.transaksi = (this.data.transaksi || []).map((t) => ({
-      ...t,
-      noHp: t.noHp || '',
-      metodeBayar: t.metodeBayar || (t.statusBayar === 'lunas' ? 'tunai' : t.statusBayar),
-    }));
+    this.data.transaksi = (this.data.transaksi || []).map((t) => {
+      const statusBayar = normalizeStatusBayar(t.statusBayar);
+      return {
+        ...t,
+        noHp: t.noHp || '',
+        statusBayar,
+        metodeBayar: t.metodeBayar || (statusBayar === 'lunas' ? 'tunai' : statusBayar),
+        // Data lama sebelum flag stokDipotong: pesanan non-batal dianggap sudah memotong stok
+        // karena alur kasir lama memotong stok saat pesanan dibuat.
+        stokDipotong:
+          typeof t.stokDipotong === 'boolean' ? t.stokDipotong : t.statusDapur !== 'dibatalkan',
+        refundTotal: Math.max(0, Math.round(Number(t.refundTotal) || 0)),
+        refundRiwayat: Array.isArray(t.refundRiwayat) ? t.refundRiwayat : [],
+      };
+    });
     this.data.utang = (this.data.utang || []).map((u) => {
       const linkedTrx = u.trxId ? this.data.transaksi.find((t) => t.id === u.trxId) : null;
       const linkedPel = this.data.pelanggan.find(
@@ -137,12 +165,30 @@ class KedaiStore {
       const rincian = u.rincianBarang || (linkedTrx
         ? linkedTrx.items.map((it) => `${it.nama} (${it.qty}x)`).join(', ')
         : (u.catatan || '-'));
+      const jumlah = Math.max(0, Math.round(Number(u.jumlah) || 0));
+      const dibayar = Math.max(0, Math.round(Number(u.dibayar) || 0));
+      const sisaAngka = Number(u.sisa);
+      const sisa = Number.isFinite(sisaAngka) ? Math.max(0, sisaAngka) : Math.max(0, jumlah - dibayar);
+      const lunas =
+        (typeof u.lunas === 'boolean' ? u.lunas : u.status === 'lunas') ||
+        sisa <= 0 ||
+        Boolean(linkedTrx && isStatusLunas(linkedTrx.statusBayar));
       return {
         ...u,
         noHp: u.noHp || linkedTrx?.noHp || linkedPel?.noHp || '',
         rincianBarang: rincian,
+        jumlah,
+        dibayar: lunas ? Math.max(dibayar, jumlah) : dibayar,
+        sisa: lunas ? 0 : sisa,
+        lunas,
+        tanggalLunas: lunas ? (u.tanggalLunas || new Date().toISOString()) : null,
       };
     });
+    this.data.arusKas = (this.data.arusKas || []).map((a) => ({
+      ...a,
+      tipe: a.tipe === 'pemasukan' ? 'pemasukan' : 'pengeluaran',
+      jumlah: Math.max(0, Math.round(Number(a.jumlah) || 0)),
+    }));
 
     this._persisted = JSON.stringify(this.data);
     return this.data;
@@ -200,8 +246,29 @@ class KedaiStore {
 
   getPesananBelumBayar() {
     return this.data.transaksi.filter(
-      (t) => t.statusBayar === 'belum_bayar' && t.statusDapur !== 'dibatalkan'
+      (t) => normalizeStatusBayar(t.statusBayar) === 'belum_bayar' && t.statusDapur !== 'dibatalkan'
     );
+  }
+
+  /** Total dana yang benar-benar sudah masuk kas untuk satu transaksi (termasuk DP/pelunasan). */
+  _danaMasukTransaksi(trx) {
+    if (!trx || !trx.kode) return 0;
+    return this.data.arusKas
+      .filter((a) => a.refId === trx.kode && a.tipe === 'pemasukan')
+      .reduce((sum, a) => sum + Math.max(0, Math.round(Number(a.jumlah) || 0)), 0);
+  }
+
+  /** Daftar transaksi yang masih punya dana masuk kas dan bisa direfund. */
+  getTransaksiRefundable() {
+    return this.data.transaksi
+      .map((trx) => {
+        const danaMasuk = this._danaMasukTransaksi(trx);
+        const sudahRefund = Math.max(0, Math.round(Number(trx.refundTotal) || 0));
+        const sisa = Math.max(0, danaMasuk - sudahRefund);
+        return { trx, danaMasuk, sudahRefund, sisa };
+      })
+      .filter((x) => x.sisa > 0)
+      .sort((a, b) => new Date(b.trx.tanggal).getTime() - new Date(a.trx.tanggal).getTime());
   }
 
   getPelangganList() {
@@ -287,7 +354,7 @@ class KedaiStore {
 
     const trxFiltered = this.data.transaksi.filter((t) => isInPeriod(t.tanggal, periode));
     const omzetTransaksiLunas = trxFiltered
-      .filter((t) => t.statusBayar === 'lunas')
+      .filter((t) => isStatusLunas(t.statusBayar))
       .reduce((sum, t) => sum + t.total, 0);
 
     return {
@@ -454,7 +521,12 @@ class KedaiStore {
 
     const pelangganBersih = (namaPelanggan || '').trim() || 'Pelanggan Umum';
     const noHpBersih = (noHp || '').trim();
-    if (modeBayar === 'kasbon' && pelangganBersih.toLowerCase() === 'pelanggan umum') {
+    // Samakan alias status dari modul lain (mis. `utang`, `piutang`, `dp`) tanpa mengubah alur kasir.
+    const mode = String(modeBayar || '').trim().toLowerCase();
+    const modeKanonik = normalizeStatusBayar(mode);
+    const isKasbonMode = modeKanonik === 'kasbon';
+    const isLunasMode = modeKanonik === 'lunas';
+    if (isKasbonMode && pelangganBersih.toLowerCase() === 'pelanggan umum') {
       throw new Error('Masukkan nama pelanggan untuk mencatat kasbon/utang.');
     }
 
@@ -474,7 +546,7 @@ class KedaiStore {
     const total = normalizedItems.reduce((sum, i) => sum + i.subtotal, 0);
     const bayarNum = Number(uangDiterima) || 0;
 
-    if (modeBayar === 'lunas' && bayarNum < total) {
+    if (isLunasMode && bayarNum < total) {
       throw new Error(`Uang dibayar (${formatRp(bayarNum)}) kurang dari total (${formatRp(total)}).`);
     }
 
@@ -490,12 +562,12 @@ class KedaiStore {
     let metodeFinal = 'belum_bayar';
     let bayar = 0;
     let kembalian = 0;
-    if (modeBayar === 'lunas') {
+    if (isLunasMode) {
       statusBayar = 'lunas';
       metodeFinal = ['tunai', 'qris', 'transfer'].includes(metodeBayar) ? metodeBayar : 'tunai';
       bayar = bayarNum;
       kembalian = bayarNum - total;
-    } else if (modeBayar === 'kasbon') {
+    } else if (isKasbonMode) {
       statusBayar = 'kasbon';
       metodeFinal = 'kasbon';
     }
@@ -631,7 +703,7 @@ class KedaiStore {
   }
 
   _potongStokPesanan(trx) {
-    if (!trx || trx.stokDipotong) return;
+    if (!trx || trx.stokDipotong) return false;
     // Pastikan semua bahan cukup dulu, baru potong, supaya tidak ada deduksi parsial.
     this._validasiStokPesanan(trx.items || []);
     const kebutuhan = this._hitungKebutuhanBahan(trx.items || []);
@@ -655,10 +727,11 @@ class KedaiStore {
       });
     }
     trx.stokDipotong = true;
+    return true;
   }
 
   _kembalikanStokPesanan(trx) {
-    if (!trx || !trx.stokDipotong) return;
+    if (!trx || !trx.stokDipotong) return false;
     const kebutuhan = this._hitungKebutuhanBahan(trx.items || []);
     const tanggal = new Date().toISOString();
     for (const [bahanId, delta] of kebutuhan.entries()) {
@@ -680,6 +753,7 @@ class KedaiStore {
       });
     }
     trx.stokDipotong = false;
+    return true;
   }
 
   prosesPembayaran(trxId, uangDiterima, modeBayar = 'lunas', namaKasbon = '', metodeBayar = 'tunai', noHp = '') {
@@ -688,21 +762,31 @@ class KedaiStore {
     if (trx.statusDapur === 'dibatalkan') {
       throw new Error('Pesanan sudah dibatalkan; pembayaran tidak dapat diproses.');
     }
-    if (trx.statusBayar === 'lunas') throw new Error('Transaksi ini sudah lunas.');
+    if (isStatusLunas(trx.statusBayar)) throw new Error('Transaksi ini sudah lunas.');
 
     const tanggal = new Date().toISOString();
     const rincianBarang = (trx.items || []).map((it) => `${it.nama} (${it.qty}x)`).join(', ');
     const noHpBersih = (noHp || trx.noHp || '').trim();
+    const mode = normalizeStatusBayar(modeBayar);
 
-    if (modeBayar === 'kasbon') {
+    if (mode === 'kasbon') {
       const nama = (namaKasbon || trx.namaPelanggan || '').trim();
       if (!nama || nama.toLowerCase() === 'pelanggan umum') {
         throw new Error('Nama pelanggan wajib diisi untuk mencatat kasbon.');
       }
+      const sudahAdaUtang = this.data.utang.find((u) => u.trxId === trx.id && !u.lunas);
+      if (sudahAdaUtang) {
+        throw new Error(`Pesanan ${trx.kode} sudah tercatat sebagai kasbon aktif.`);
+      }
+      // DP opsional; hanya dana yang benar-benar diterima yang masuk kas.
+      const dp = Math.min(trx.total, Math.max(0, Math.round(Number(uangDiterima) || 0)));
+      const sisa = trx.total - dp;
       trx.namaPelanggan = nama;
       trx.noHp = noHpBersih;
-      trx.statusBayar = 'kasbon';
+      trx.statusBayar = sisa <= 0 ? 'lunas' : 'kasbon';
       trx.metodeBayar = 'kasbon';
+      trx.bayar = dp;
+      trx.kembalian = 0;
       this.data.utang.unshift({
         id: nextId(this.data.utang),
         trxId: trx.id,
@@ -711,14 +795,25 @@ class KedaiStore {
         noHp: noHpBersih,
         rincianBarang,
         jumlah: trx.total,
-        dibayar: 0,
-        sisa: trx.total,
+        dibayar: dp,
+        sisa,
         tanggal,
         catatan: trx.catatan || `Kasbon pesanan ${trx.kode}`,
-        lunas: false,
-        tanggalLunas: null,
-        riwayatBayar: [],
+        lunas: sisa <= 0,
+        tanggalLunas: sisa <= 0 ? tanggal : null,
+        riwayatBayar: dp > 0 ? [{ tanggal, jumlah: dp }] : [],
       });
+      if (dp > 0) {
+        this.data.arusKas.unshift({
+          id: nextId(this.data.arusKas),
+          tanggal,
+          tipe: 'pemasukan',
+          kategori: 'Pelunasan Kasbon',
+          deskripsi: `DP Kasbon ${nama} (${trx.kode})`,
+          jumlah: dp,
+          refId: trx.kode,
+        });
+      }
       this.save();
       return trx;
     }
@@ -809,13 +904,18 @@ class KedaiStore {
 
     if (!batalSetelahMasak) {
       // Batal sebelum dimasak: bahan yang sudah terlanjur dipotong dikembalikan sekali saja.
-      this._kembalikanStokPesanan(trx);
-      trx.stokKembali = true;
-      trx.jenisBatal = 'sebelum_dimask';
+      // `stokKembali` hanya true jika benar-benar ada pemotongan yang dikembalikan.
+      const restocked = this._kembalikanStokPesanan(trx);
+      trx.stokKembali = restocked;
+      trx.jenisBatal = 'sebelum_dimasak';
+      if (!restocked) {
+        trx.catatanBatal =
+          'Tidak ada pemotongan stok tercatat; tidak ada restock yang dilakukan.';
+      }
     } else {
       // Sudah dimasak / bahan rusak: stok TIDAK dikembalikan.
       trx.stokKembali = false;
-      trx.jenisBatal = 'setelah_dimask';
+      trx.jenisBatal = 'setelah_dimasak';
     }
 
     trx.statusDapur = 'dibatalkan';
@@ -993,32 +1093,76 @@ class KedaiStore {
     return s;
   }
 
-  hapusBahan(bahanId) {
-    const idx = this.data.stok.findIndex((x) => x.id === Number(bahanId));
-    if (idx < 0) throw new Error('Bahan tidak ditemukan.');
-    const bahan = this.data.stok[idx];
+  /** Kumpulkan semua referensi bahan agar penghapusan tidak memutus relasi/resep/riwayat. */
+  getReferensiBahan(bahanId) {
+    const bahan = this.data.stok.find((x) => x.id === Number(bahanId));
+    if (!bahan) return null;
 
-    // Cegah penghapusan bahan yang masih dipakai pesanan dapur aktif.
-    const pesananAktif = this.data.transaksi.find((t) => {
+    const pesananAktif = this.data.transaksi.filter((t) => {
       if (!['antrean', 'dimasak', 'siap'].includes(t.statusDapur)) return false;
       return (t.items || []).some((it) => {
         const menu = this.data.menu.find((m) => m.id === Number(it.id));
         return Array.isArray(menu?.stokBahan) && menu.stokBahan.includes(bahan.nama);
       });
     });
-    if (pesananAktif) {
+    const menuResep = this.data.menu.filter(
+      (m) => Array.isArray(m.stokBahan) && m.stokBahan.includes(bahan.nama)
+    );
+    const pembelian = this.data.pembelian.filter((p) =>
+      (p.items || []).some((it) => Number(it.bahanId) === bahan.id)
+    );
+    const mutasi = this.data.mutasiStok.filter(
+      (m) => Number(m.bahanId) === bahan.id && m.tipe !== 'awal'
+    );
+    const kerugian = this.data.kerugian.filter((k) => Number(k.bahanId) === bahan.id);
+    const pemasokHarga = this.data.pemasok.filter((p) =>
+      (p.daftarHarga || []).some((h) => Number(h.bahanId) === bahan.id)
+    );
+
+    return { bahan, pesananAktif, menuResep, pembelian, mutasi, kerugian, pemasokHarga };
+  }
+
+  hapusBahan(bahanId) {
+    const ref = this.getReferensiBahan(bahanId);
+    if (!ref) throw new Error('Bahan tidak ditemukan.');
+    const { bahan } = ref;
+
+    // Cegah penghapusan bahan yang masih dipakai pesanan dapur aktif.
+    if (ref.pesananAktif.length > 0) {
       throw new Error(
-        `Bahan "${bahan.nama}" masih dipakai pesanan aktif ${pesananAktif.kode}. Selesaikan atau batalkan pesanan itu dulu.`
+        `Bahan "${bahan.nama}" masih dipakai pesanan aktif ${ref.pesananAktif[0].kode}. Selesaikan atau batalkan pesanan itu dulu.`
       );
     }
 
-    // Bersihkan referensi resep agar menu tidak menunjuk bahan yang sudah dihapus.
-    for (const menu of this.data.menu) {
-      if (Array.isArray(menu.stokBahan)) {
-        menu.stokBahan = menu.stokBahan.filter((nama) => nama !== bahan.nama);
-      }
+    // Jangan hapus bahan yang masih menjadi resep menu aktif.
+    if (ref.menuResep.length > 0) {
+      const namaMenu = ref.menuResep
+        .slice(0, 3)
+        .map((m) => `"${m.nama}"`)
+        .join(', ');
+      throw new Error(
+        `Bahan "${bahan.nama}" masih dipakai resep menu ${namaMenu}. Lepaskan dari resep menu dulu sebelum menghapus.`
+      );
     }
 
+    // Jangan hapus bahan yang masih dirujuk riwayat/data agar laporan & label tidak rusak.
+    if (
+      ref.pembelian.length > 0 ||
+      ref.mutasi.length > 0 ||
+      ref.kerugian.length > 0 ||
+      ref.pemasokHarga.length > 0
+    ) {
+      const bagian = [];
+      if (ref.pembelian.length) bagian.push(`${ref.pembelian.length} pembelian`);
+      if (ref.mutasi.length) bagian.push(`${ref.mutasi.length} mutasi stok`);
+      if (ref.kerugian.length) bagian.push(`${ref.kerugian.length} catatan kerugian`);
+      if (ref.pemasokHarga.length) bagian.push(`${ref.pemasokHarga.length} daftar harga pemasok`);
+      throw new Error(
+        `Bahan "${bahan.nama}" masih dirujuk riwayat/data (${bagian.join(', ')}). Hapus referensinya dulu agar laporan tidak rusak.`
+      );
+    }
+
+    const idx = this.data.stok.findIndex((x) => x.id === bahan.id);
     this.data.stok.splice(idx, 1);
     this.save();
     return bahan;
@@ -1208,6 +1352,14 @@ class KedaiStore {
     if (!u) throw new Error('Data utang pelanggan tidak ditemukan.');
     if (u.lunas) throw new Error('Utang ini sudah lunas.');
 
+    // Cegah pencatatan kas ganda bila transaksi terkait sudah Lunas.
+    const linkedTrx = u.trxId ? this.data.transaksi.find((t) => t.id === u.trxId) : null;
+    if (linkedTrx && isStatusLunas(linkedTrx.statusBayar) && !u.lunas) {
+      throw new Error(
+        `Transaksi ${linkedTrx.kode} sudah Lunas; pelunasan tidak boleh dicatat dua kali.`
+      );
+    }
+
     const bayar = Math.round(Number(nominalBayar) || 0);
     if (bayar <= 0 || bayar > u.sisa) {
       throw new Error(`Nominal pelunasan harus antara Rp1 s.d. ${formatRp(u.sisa)}.`);
@@ -1225,7 +1377,7 @@ class KedaiStore {
       u.tanggalLunas = tanggal;
       if (u.trxId) {
         const trx = this.data.transaksi.find((t) => t.id === u.trxId);
-        if (trx && trx.statusBayar === 'kasbon') {
+        if (trx && !isStatusLunas(trx.statusBayar)) {
           trx.statusBayar = 'lunas';
           trx.bayar = trx.total;
           trx.kembalian = 0;
@@ -1246,6 +1398,68 @@ class KedaiStore {
 
     this.save();
     return u;
+  }
+
+  /**
+   * Koreksi/refund atas dana yang sudah masuk kas.
+   * Nominal dibatasi pada dana masuk yang belum direfund dan saldo kas tersedia.
+   */
+  catatRefund({ trxId, nominal, alasan = '' }) {
+    const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
+    if (!trx) throw new Error('Transaksi untuk refund tidak ditemukan.');
+
+    const alasanClean = (alasan || '').trim();
+    if (!alasanClean) throw new Error('Alasan refund wajib diisi.');
+
+    const rawNominal = String(nominal ?? '').trim();
+    if (!rawNominal) throw new Error('Nominal refund wajib diisi.');
+    const nilai = Math.round(Number(rawNominal));
+    if (!Number.isFinite(nilai) || nilai <= 0) {
+      throw new Error('Nominal refund harus berupa angka lebih dari 0.');
+    }
+
+    const danaMasuk = this._danaMasukTransaksi(trx);
+    const sudahRefund = Math.max(0, Math.round(Number(trx.refundTotal) || 0));
+    const sisaRefund = Math.max(0, danaMasuk - sudahRefund);
+    if (danaMasuk <= 0) {
+      throw new Error(
+        `Transaksi ${trx.kode} belum memiliki dana masuk kas; refund tidak dapat dicatat.`
+      );
+    }
+    if (sisaRefund <= 0) {
+      throw new Error(`Transaksi ${trx.kode} sudah direfund penuh (${formatRp(danaMasuk)}).`);
+    }
+    if (nilai > sisaRefund) {
+      throw new Error(
+        `Nominal refund melebihi sisa dana yang bisa direfund (${formatRp(sisaRefund)}).`
+      );
+    }
+
+    const saldo = Math.max(0, this.getSaldoKas());
+    if (nilai > saldo) {
+      throw new Error(
+        `Refund ${formatRp(nilai)} melebihi saldo kas tersedia ${formatRp(saldo)}. Catat pemasukan dulu atau kurangi nominal.`
+      );
+    }
+
+    const tanggal = new Date().toISOString();
+    const entry = {
+      id: nextId(this.data.arusKas),
+      tanggal,
+      tipe: 'pengeluaran',
+      kategori: 'Refund Transaksi',
+      deskripsi: `Refund ${trx.kode} — ${alasanClean}`,
+      jumlah: nilai,
+      refId: trx.kode,
+    };
+    this.data.arusKas.unshift(entry);
+    trx.refundTotal = sudahRefund + nilai;
+    trx.refundRiwayat = Array.isArray(trx.refundRiwayat) ? trx.refundRiwayat : [];
+    trx.refundRiwayat.push({ tanggal, jumlah: nilai, alasan: alasanClean });
+    trx.statusRefund = trx.refundTotal >= danaMasuk ? 'penuh' : 'sebagian';
+
+    this.save();
+    return { entry, trx };
   }
 
   catatTransaksiManual({ jenis, nominal, keterangan = '', kategori = '' }) {
