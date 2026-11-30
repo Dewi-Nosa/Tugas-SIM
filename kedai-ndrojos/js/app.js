@@ -889,10 +889,32 @@ function renderLineChartSvg(labels, seriesList, uid = 'lc') {
   `;
 }
 
-// ── Image Helper (Upload & Resize Foto Menu) ──────────────────────────────────
+// ── Image Helper (Upload ke Supabase Object Storage & Fallback Lokal) ─────────
+function validateImageUploadFile(file) {
+  if (!file) throw new Error('File gambar tidak ditemukan.');
+  const mime = String(file.type || '').toLowerCase();
+  const validMime = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(mime);
+  const validExt = /\.(png|jpe?g|webp)$/i.test(file.name || '');
+  if (!validMime && !validExt) {
+    throw new Error('Format gambar harus JPG, JPEG, PNG, atau WebP.');
+  }
+  if (!file.size || file.size > 2 * 1024 * 1024) {
+    throw new Error('Ukuran gambar maksimal 2 MB.');
+  }
+}
+
+function readImageAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+}
+
 function resizeImageFile(file, maxW = 480, maxH = 360) {
   return new Promise((resolve, reject) => {
-    if (!file || !file.type.startsWith('image/')) {
+    if (!file || !String(file.type || '').startsWith('image/')) {
       reject(new Error('File harus berupa gambar (JPG/PNG/WebP).'));
       return;
     }
@@ -916,6 +938,16 @@ function resizeImageFile(file, maxW = 480, maxH = 360) {
     };
     reader.readAsDataURL(file);
   });
+}
+
+async function uploadImageWithFallback(file, { folder = 'umum', compressLocal = true } = {}) {
+  validateImageUploadFile(file);
+  const remote = await Store.uploadImage(file, folder, file.name);
+  if (remote?.ok && remote.url) {
+    return { url: remote.url, storage: 'supabase' };
+  }
+  const dataUrl = compressLocal ? await resizeImageFile(file) : await readImageAsDataUrl(file);
+  return { url: dataUrl, storage: 'local' };
 }
 
 // ── PO Helpers ────────────────────────────────────────────────────────────────
@@ -1390,12 +1422,24 @@ function showMenuFormModal(menuId = null) {
   fileInput?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    fileInput.disabled = true;
     try {
-      const dataUrl = await resizeImageFile(file);
-      urlInput.value = dataUrl;
+      if (Store.dbStatus?.storageConfigured) {
+        showToast('Mengunggah foto menu ke Supabase Storage...', 'info');
+      }
+      const res = await uploadImageWithFallback(file, { folder: 'menu', compressLocal: true });
+      urlInput.value = res.url;
       syncPreview();
+      showToast(
+        res.storage === 'supabase'
+          ? 'Foto menu berhasil diunggah ke Supabase Storage.'
+          : 'Foto menu berhasil dimuat (mode lokal).',
+        'success'
+      );
     } catch (err) {
       showToast(err.message, 'danger');
+    } finally {
+      fileInput.disabled = false;
     }
   });
   urlInput?.addEventListener('input', syncPreview);
@@ -4016,7 +4060,7 @@ function renderPengaturan() {
               <div class="qris-meta">
                 <div><strong>${escapeHtml(pembayaran.qris.namaFile || 'Gambar QRIS')}</strong></div>
                 <div>Diunggah: ${escapeHtml(formatTanggal(pembayaran.qris.diunggahPada))}</div>
-                <div>Gambar tersimpan di database lokal browser dan tetap ada setelah halaman dimuat ulang atau pengguna keluar-masuk.</div>
+                <div>${String(pembayaran.qris.dataUrl || '').includes('/storage/v1/object/public/') ? 'Gambar tersimpan aman di Supabase Object Storage & tersinkron ke Cloudflare D1.' : 'Gambar tersimpan di penyimpanan lokal browser dan tetap ada setelah halaman dimuat ulang.'}</div>
               </div>
             </div>
             <div class="payment-settings-actions">
@@ -4029,13 +4073,13 @@ function renderPengaturan() {
             <div class="payment-empty-state">
               <div class="payment-empty-icon">${svgIcon('card', 28)}</div>
               <strong>QRIS belum diatur</strong>
-              <p>Unggah gambar QRIS asli dari bank/e-wallet toko. Format yang didukung: JPG, JPEG, dan PNG (maks. 2 MB). Jangan gunakan QR contoh atau QR yang dibuat otomatis.</p>
+              <p>Unggah gambar QRIS asli dari bank/e-wallet toko. Format yang didukung: JPG, JPEG, PNG, atau WebP (maks. 2 MB). ${Store.dbStatus?.storageConfigured ? 'File akan diunggah ke Supabase Object Storage.' : 'Jangan gunakan QR contoh atau QR yang dibuat otomatis.'}</p>
               <label class="btn btn-primary" for="input-qris" style="cursor:pointer;margin:0;">
                 ${svgIcon('upload', 15)}<span>Unggah Gambar QRIS</span>
               </label>
             </div>
           `}
-          <input type="file" id="input-qris" accept="image/png,image/jpeg,.png,.jpg,.jpeg" hidden />
+          <input type="file" id="input-qris" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden />
           <div class="banner banner-info" style="margin:14px 0 0;">
             <span>Transaksi QRIS di kasir hanya dapat dikonfirmasi jika gambar QRIS sudah diunggah dan kasir mencentang pemeriksaan pembayaran.</span>
           </div>
@@ -5314,28 +5358,28 @@ function bindGlobalEvents() {
         showToast('Hanya Pemilik yang dapat mengubah QRIS.', 'warning');
         return;
       }
-      const tipeValid = ['image/png', 'image/jpeg', 'image/jpg'].includes(String(file.type || '').toLowerCase());
-      const extValid = /\.(png|jpe?g)$/i.test(file.name || '');
-      if (!tipeValid && !extValid) {
-        showToast('Format gambar QRIS harus JPG, JPEG, atau PNG.', 'danger');
-        return;
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        showToast('Ukuran gambar QRIS maksimal 2 MB.', 'danger');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onerror = () => showToast('Gagal membaca gambar QRIS. Coba file lain.', 'danger');
-      reader.onload = () => {
+      t.disabled = true;
+      (async () => {
         try {
-          Store.simpanQris({ dataUrl: String(reader.result || ''), namaFile: file.name });
-          showToast('Gambar QRIS berhasil disimpan.', 'success');
+          validateImageUploadFile(file);
+          if (Store.dbStatus?.storageConfigured) {
+            showToast('Mengunggah QRIS ke Supabase Storage...', 'info');
+          }
+          const uploaded = await uploadImageWithFallback(file, { folder: 'qris', compressLocal: false });
+          Store.simpanQris({ dataUrl: uploaded.url, namaFile: file.name });
+          showToast(
+            uploaded.storage === 'supabase'
+              ? 'QRIS berhasil diunggah ke Supabase Storage & disimpan.'
+              : 'Gambar QRIS berhasil disimpan.',
+            'success'
+          );
           render();
         } catch (err) {
           showToast(err.message, 'danger');
+        } finally {
+          t.disabled = false;
         }
-      };
-      reader.readAsDataURL(file);
+      })();
       return;
     }
     if (t.id === 'input-import-backup') {

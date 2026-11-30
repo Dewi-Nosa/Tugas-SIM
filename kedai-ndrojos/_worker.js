@@ -1,10 +1,162 @@
 /**
  * Cloudflare Pages Advanced Mode Worker (_worker.js)
- * Menghubungkan SIM Kedai Ndrojos ke Cloudflare D1 (binding: env.DB).
+ * Menghubungkan SIM Kedai Ndrojos ke Cloudflare D1 (binding: env.DB)
+ * serta upload gambar ke Supabase Object Storage.
  * Mendukung Dashboard Upload Assets maupun Wrangler/Git Pages.
  */
 
 const MAX_PARAMS_PER_STMT = 90;
+const DEFAULT_SUPABASE_URL = 'https://ihlxnhqimskuyxexajmz.supabase.co';
+const DEFAULT_SUPABASE_BUCKET = 'kedai-ndrojos-object';
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+};
+
+function getSupabaseConfig(env) {
+  const url = String(env.SUPABASE_URL || DEFAULT_SUPABASE_URL).trim().replace(/\/+$/, '');
+  const bucket = String(env.SUPABASE_BUCKET || DEFAULT_SUPABASE_BUCKET).trim();
+  const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  return {
+    url,
+    bucket,
+    serviceKey,
+    configured: Boolean(url && bucket && serviceKey),
+  };
+}
+
+function sanitizeSegment(input, fallback = 'file', maxLen = 48) {
+  const cleaned = String(input || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function detectImageFormat(file) {
+  const rawMime = String(file?.type || '').toLowerCase().split(';')[0].trim();
+  if (ALLOWED_IMAGE_MIME[rawMime]) {
+    return { mime: rawMime === 'image/jpg' ? 'image/jpeg' : rawMime, ext: ALLOWED_IMAGE_MIME[rawMime] };
+  }
+  const name = String(file?.name || '').toLowerCase();
+  if (name.endsWith('.png')) return { mime: 'image/png', ext: 'png' };
+  if (name.endsWith('.webp')) return { mime: 'image/webp', ext: 'webp' };
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return { mime: 'image/jpeg', ext: 'jpg' };
+  return null;
+}
+
+function extractSupabaseObjectPath(urlOrPath, storage) {
+  const raw = String(urlOrPath || '').trim();
+  if (!raw) return '';
+  const publicPrefix = `${storage.url}/storage/v1/object/public/${encodeURIComponent(storage.bucket)}/`;
+  const plainPrefix = `${storage.url}/storage/v1/object/public/${storage.bucket}/`;
+  let path = raw;
+  if (raw.startsWith(publicPrefix)) path = decodeURIComponent(raw.slice(publicPrefix.length));
+  else if (raw.startsWith(plainPrefix)) path = decodeURIComponent(raw.slice(plainPrefix.length));
+  else if (/^https?:\/\//i.test(raw)) return '';
+  const safePath = path.replace(/^\/+/, '');
+  return /^(menu|qris|umum)\/[a-z0-9._-]+$/i.test(safePath) ? safePath : '';
+}
+
+async function handleUploadImage(request, env) {
+  const storage = getSupabaseConfig(env);
+  if (!storage.configured) {
+    return jsonResponse(
+      { ok: false, error: 'Supabase Storage belum dikonfigurasi (SUPABASE_SERVICE_ROLE_KEY belum diisi).' },
+      503
+    );
+  }
+
+  const contentType = request.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('multipart/form-data')) {
+    return jsonResponse({ ok: false, error: 'Gunakan multipart/form-data untuk unggah file.' }, 400);
+  }
+
+  const formData = await request.formData();
+  const file = formData.get('file');
+  if (!file || typeof file.arrayBuffer !== 'function') {
+    return jsonResponse({ ok: false, error: 'Field file gambar tidak ditemukan.' }, 400);
+  }
+
+  const format = detectImageFormat(file);
+  if (!format) {
+    return jsonResponse({ ok: false, error: 'Format gambar harus JPG, JPEG, PNG, atau WebP.' }, 400);
+  }
+
+  if (!file.size || file.size > MAX_UPLOAD_BYTES) {
+    return jsonResponse({ ok: false, error: 'Ukuran gambar maksimal 2 MB.' }, 400);
+  }
+
+  const rawFolder = String(formData.get('folder') || 'umum').toLowerCase();
+  const folder = ['menu', 'qris', 'umum'].includes(rawFolder) ? rawFolder : 'umum';
+  const origName = String(file.name || 'gambar').replace(/\.[^.]+$/, '');
+  const slug = sanitizeSegment(origName, 'gambar', 36);
+  const rand = crypto.randomUUID().slice(0, 8);
+  const objectPath = `${folder}/${Date.now()}-${rand}-${slug}.${format.ext}`;
+  const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const uploadUrl = `${storage.url}/storage/v1/object/${encodeURIComponent(storage.bucket)}/${encodedPath}`;
+
+  const buffer = await file.arrayBuffer();
+  const upstream = await fetch(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${storage.serviceKey}`,
+      apikey: storage.serviceKey,
+      'Content-Type': format.mime,
+      'x-upsert': 'true',
+      'cache-control': '31536000',
+    },
+    body: buffer,
+  });
+
+  if (!upstream.ok) {
+    const errText = await upstream.text().catch(() => '');
+    let errMsg = `Gagal mengunggah ke Supabase Storage (HTTP ${upstream.status}).`;
+    try {
+      const parsed = JSON.parse(errText);
+      if (parsed?.message || parsed?.error) {
+        errMsg = `Supabase Storage: ${parsed.message || parsed.error}`;
+      }
+    } catch {
+      if (errText) errMsg = `Supabase Storage: ${errText.slice(0, 180)}`;
+    }
+    return jsonResponse({ ok: false, error: errMsg }, 502);
+  }
+
+  const publicUrl = `${storage.url}/storage/v1/object/public/${encodeURIComponent(storage.bucket)}/${encodedPath}`;
+  return jsonResponse({
+    ok: true,
+    url: publicUrl,
+    path: objectPath,
+    bucket: storage.bucket,
+  });
+}
+
+async function handleDeleteImage(request, env) {
+  const storage = getSupabaseConfig(env);
+  if (!storage.configured) {
+    return jsonResponse({ ok: false, error: 'Supabase Storage belum dikonfigurasi.' }, 503);
+  }
+  const body = await request.json().catch(() => ({}));
+  const objectPath = extractSupabaseObjectPath(body?.path || body?.url, storage);
+  if (!objectPath) {
+    return jsonResponse({ ok: true, deleted: false, skipped: true });
+  }
+  const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
+  const deleteUrl = `${storage.url}/storage/v1/object/${encodeURIComponent(storage.bucket)}/${encodedPath}`;
+  const upstream = await fetch(deleteUrl, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${storage.serviceKey}`,
+      apikey: storage.serviceKey,
+    },
+  });
+  return jsonResponse({ ok: true, deleted: upstream.ok, path: objectPath });
+}
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -546,17 +698,32 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname.startsWith('/api/')) {
-      if (!env.DB) {
-        return jsonResponse(
-          { ok: false, connected: false, error: 'Binding D1 (env.DB) belum terpasang di Pages.' },
-          503
-        );
-      }
-
       try {
+        if (url.pathname === '/api/upload' && request.method === 'POST') {
+          return await handleUploadImage(request, env);
+        }
+
+        if (url.pathname === '/api/upload' && request.method === 'DELETE') {
+          return await handleDeleteImage(request, env);
+        }
+
+        if (!env.DB) {
+          return jsonResponse(
+            { ok: false, connected: false, error: 'Binding D1 (env.DB) belum terpasang di Pages.' },
+            503
+          );
+        }
+
         if (url.pathname === '/api/health' && request.method === 'GET') {
           await env.DB.prepare('SELECT 1 AS ok').first();
-          return jsonResponse({ ok: true, connected: true, database: 'db-kedai-ndrojos-v2' });
+          const storage = getSupabaseConfig(env);
+          return jsonResponse({
+            ok: true,
+            connected: true,
+            database: 'db-kedai-ndrojos-v2',
+            storageConfigured: storage.configured,
+            bucket: storage.bucket,
+          });
         }
 
         if (url.pathname === '/api/state' && request.method === 'GET') {

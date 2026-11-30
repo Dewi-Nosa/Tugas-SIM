@@ -141,11 +141,20 @@ function isInPeriod(iso, periode) {
   return true;
 }
 
-/** Normalisasi konfigurasi QRIS agar data lama/import tetap kompatibel. */
+/** Cek apakah sumber gambar QRIS berupa Data URL (PNG/JPG/WebP) atau URL HTTP(S). */
+function isValidQrisImageSource(value) {
+  const clean = String(value ?? '').trim();
+  if (!clean) return false;
+  if (/^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(clean)) return true;
+  if (/^https?:\/\/\S+$/i.test(clean)) return true;
+  return false;
+}
+
+/** Normalisasi konfigurasi QRIS agar data lama/import & URL Supabase tetap kompatibel. */
 function normalizeQrisConfig(raw) {
   const source = typeof raw === 'string' ? { dataUrl: raw } : (raw && typeof raw === 'object' ? raw : {});
   const dataUrl = typeof source.dataUrl === 'string' ? source.dataUrl.trim() : '';
-  const valid = /^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/=\s]+$/i.test(dataUrl);
+  const valid = isValidQrisImageSource(dataUrl);
   return {
     dataUrl: valid ? dataUrl : '',
     namaFile: valid && typeof source.namaFile === 'string' ? source.namaFile.trim().slice(0, 160) : '',
@@ -196,6 +205,7 @@ class KedaiStore {
       mode: 'local', // 'local' | 'd1'
       connected: false,
       syncing: false,
+      storageConfigured: false,
       lastSyncedAt: null,
       error: null,
     };
@@ -430,18 +440,40 @@ class KedaiStore {
       const healthRes = await fetch('./api/health', { cache: 'no-store' });
       const contentType = healthRes.headers.get('content-type') || '';
       if (!healthRes.ok || !contentType.includes('application/json')) {
-        this.dbStatus = { mode: 'local', connected: false, syncing: false, lastSyncedAt: null, error: null };
+        this.dbStatus = {
+          mode: 'local',
+          connected: false,
+          syncing: false,
+          storageConfigured: false,
+          lastSyncedAt: null,
+          error: null,
+        };
         this._emitDbStatus();
         return false;
       }
       const health = await healthRes.json();
+      const storageConfigured = Boolean(health?.storageConfigured);
       if (!health?.connected) {
-        this.dbStatus = { mode: 'local', connected: false, syncing: false, lastSyncedAt: null, error: health?.error || null };
+        this.dbStatus = {
+          mode: 'local',
+          connected: false,
+          syncing: false,
+          storageConfigured,
+          lastSyncedAt: null,
+          error: health?.error || null,
+        };
         this._emitDbStatus();
         return false;
       }
 
-      this.dbStatus = { mode: 'd1', connected: true, syncing: true, lastSyncedAt: null, error: null };
+      this.dbStatus = {
+        mode: 'd1',
+        connected: true,
+        syncing: true,
+        storageConfigured,
+        lastSyncedAt: null,
+        error: null,
+      };
       this._emitDbStatus();
 
       const stateRes = await fetch('./api/state', { cache: 'no-store' });
@@ -457,6 +489,7 @@ class KedaiStore {
           mode: 'd1',
           connected: true,
           syncing: false,
+          storageConfigured,
           lastSyncedAt: new Date().toISOString(),
           error: null,
         };
@@ -470,6 +503,7 @@ class KedaiStore {
         mode: 'd1',
         connected: true,
         syncing: false,
+        storageConfigured,
         lastSyncedAt: new Date().toISOString(),
         error: null,
       };
@@ -481,10 +515,51 @@ class KedaiStore {
         mode: this.dbStatus.connected ? 'd1' : 'local',
         connected: false,
         syncing: false,
+        storageConfigured: Boolean(this.dbStatus.storageConfigured),
         lastSyncedAt: this.dbStatus.lastSyncedAt,
         error: err?.message || 'Koneksi D1 belum tersedia',
       };
       this._emitDbStatus();
+      return false;
+    }
+  }
+
+  async uploadImage(fileOrBlob, folder = 'umum', filename = 'gambar.jpg') {
+    if (!this.dbStatus.connected || !this.dbStatus.storageConfigured) {
+      return { ok: false, fallback: true };
+    }
+    const formData = new FormData();
+    const safeName = String(fileOrBlob?.name || filename || 'gambar.jpg');
+    formData.append('file', fileOrBlob, safeName);
+    formData.append('folder', folder);
+
+    const res = await fetch('./api/upload', {
+      method: 'POST',
+      body: formData,
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { ok: false, fallback: true };
+    }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json?.ok || !json?.url) {
+      throw new Error(json?.error || `Gagal mengunggah gambar ke Supabase Storage (HTTP ${res.status}).`);
+    }
+    return { ok: true, url: json.url, path: json.path, storage: 'supabase' };
+  }
+
+  async deleteRemoteImage(url) {
+    const clean = String(url || '').trim();
+    if (!this.dbStatus.connected || !this.dbStatus.storageConfigured) return false;
+    if (!clean.includes('/storage/v1/object/public/')) return false;
+    try {
+      const res = await fetch('./api/upload', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: clean }),
+      });
+      return res.ok;
+    } catch {
       return false;
     }
   }
@@ -511,6 +586,7 @@ class KedaiStore {
       .then(async () => {
         await this._pushStateToRemote(snapshot);
         this.dbStatus = {
+          ...this.dbStatus,
           mode: 'd1',
           connected: true,
           syncing: false,
@@ -904,11 +980,15 @@ class KedaiStore {
         m.kategori = 'Makanan';
       }
     }
+    const prevFoto = m.foto || '';
     if (emoji !== undefined) m.emoji = (emoji || '🍽️').trim();
     if (foto !== undefined) m.foto = (foto || '').trim();
     if (Array.isArray(stokBahan)) m.stokBahan = stokBahan;
 
     this.save();
+    if (foto !== undefined && prevFoto && prevFoto !== m.foto) {
+      this.deleteRemoteImage(prevFoto);
+    }
     return m;
   }
 
@@ -928,6 +1008,9 @@ class KedaiStore {
     }
     this.data.menu.splice(idx, 1);
     this.save();
+    if (menu?.foto) {
+      this.deleteRemoteImage(menu.foto);
+    }
     return menu;
   }
 
@@ -2599,27 +2682,35 @@ class KedaiStore {
 
   simpanQris({ dataUrl, namaFile = '' } = {}) {
     const clean = String(dataUrl ?? '').trim();
-    if (!/^data:image\/(?:png|jpe?g);base64,[A-Za-z0-9+/=\s]+$/i.test(clean)) {
-      throw new Error('Format gambar QRIS harus JPG, JPEG, atau PNG.');
+    if (!isValidQrisImageSource(clean)) {
+      throw new Error('Format gambar QRIS harus JPG, JPEG, PNG, atau WebP.');
     }
-    // Batas aman agar kuota localStorage (umumnya 5 MB) tidak habis.
-    if (clean.length > 3_200_000) {
+    // Batas aman agar kuota localStorage (umumnya 5 MB) tidak habis bila memakai Data URL lokal.
+    if (clean.startsWith('data:') && clean.length > 3_200_000) {
       throw new Error('Ukuran gambar QRIS terlalu besar. Gunakan gambar di bawah 2 MB.');
     }
     const cfg = this._pastikanPembayaran();
+    const prevUrl = cfg.qris?.dataUrl || '';
     cfg.qris = {
       dataUrl: clean,
       namaFile: String(namaFile ?? '').trim().slice(0, 160),
       diunggahPada: new Date().toISOString(),
     };
     this.save();
+    if (prevUrl && prevUrl !== clean) {
+      this.deleteRemoteImage(prevUrl);
+    }
     return cfg.qris;
   }
 
   hapusQris() {
     const cfg = this._pastikanPembayaran();
+    const prevUrl = cfg.qris?.dataUrl || '';
     cfg.qris = normalizeQrisConfig(null);
     this.save();
+    if (prevUrl) {
+      this.deleteRemoteImage(prevUrl);
+    }
     return cfg.qris;
   }
 
