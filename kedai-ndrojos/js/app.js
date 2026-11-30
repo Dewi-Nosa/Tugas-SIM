@@ -22,8 +22,8 @@ const VIEW_META = {
     subtitle: 'Pantau persediaan real-time, pemakaian produksi, opname, dan notifikasi minimum',
   },
   scm: {
-    title: 'Pemasok & Kulakan (SCM)',
-    subtitle: 'Bandingkan harga & layanan antar pemasok serta catat pembelian bahan baku',
+    title: 'Supplier & Pembelian',
+    subtitle: 'Suggestion supplier terbaik, kontak langsung, perbandingan harga, dan pembelian bahan baku',
   },
   keuangan: {
     title: 'Keuangan & Arus Kas',
@@ -48,7 +48,9 @@ const state = {
   utangCari: '',
   utangFilter: 'semua', // 'semua' | 'lunas' | 'belum_lunas'
   stokTab: 'persediaan', // 'persediaan' | 'mutasi'
-  scmTab: 'kulakan',     // 'kulakan' | 'pemasok'
+  scmTab: 'supplier',    // 'supplier' | 'kulakan' | 'perbandingan'
+  supplierSearch: '',
+  supplierFilterAntar: 'semua', // 'semua' | 'antar'
   poPemasokId: 1,
   poItems: [],           // [{ bahanId, qty, hargaSatuan }]
   poCatatan: '',
@@ -100,6 +102,10 @@ function svgIcon(name, size = 16) {
     minus: `<svg ${s}><path d="M5 12h14"/></svg>`,
     file: `<svg ${s}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>`,
     alert: `<svg ${s}><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>`,
+    phone: `<svg ${s}><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`,
+    copy: `<svg ${s}><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
+    star: `<svg ${s}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+    mapPin: `<svg ${s}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
   };
   return icons[name] || icons.box;
 }
@@ -296,6 +302,7 @@ function updateBadges() {
   };
 
   setBadge('badge-stok', lowStok);
+  setBadge('badge-scm', lowStok);
   setBadge('badge-dapur', dapurAktif);
   setBadge('badge-belum-bayar', belumBayar);
   setBadge('badge-utang', utangAktif);
@@ -638,6 +645,163 @@ function muatKulakanOtomatis() {
   state.scmTab = 'kulakan';
   setView('scm');
   showToast(`Daftar kulakan otomatis dimuat (${low.length} bahan menipis).`, 'success');
+}
+
+function copyTextToClipboard(text, label = 'Kontak') {
+  const val = String(text || '').trim();
+  if (!val) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(val)
+      .then(() => showToast(`${label} disalin: ${val}`, 'success'))
+      .catch(() => showToast(`${label}: ${val}`, 'info'));
+  } else {
+    showToast(`${label}: ${val}`, 'info');
+  }
+}
+
+function muatKulakanUntukPemasok(pemasokId) {
+  const pemasok = Store.data.pemasok.find((p) => p.id === Number(pemasokId));
+  if (!pemasok) return;
+  const suggestions = Store.getSupplierSuggestions();
+  const match = suggestions.rankedSuppliers.find((r) => r.pemasok.id === pemasok.id);
+  state.poPemasokId = pemasok.id;
+
+  if (match && match.itemsSaran.length > 0) {
+    state.poItems = match.itemsSaran.map((it) => ({
+      bahanId: it.bahanId,
+      qty: it.qty,
+      hargaSatuan: it.hargaSatuan,
+    }));
+  } else if (pemasok.daftarHarga && pemasok.daftarHarga.length > 0) {
+    const firstOffer = pemasok.daftarHarga[0];
+    state.poItems = [{
+      bahanId: firstOffer.bahanId,
+      qty: 1,
+      hargaSatuan: firstOffer.harga,
+    }];
+  } else if (Store.data.stok.length > 0) {
+    const first = Store.data.stok[0];
+    state.poItems = [{
+      bahanId: first.id,
+      qty: 1,
+      hargaSatuan: first.hargaBeli || 10000,
+    }];
+  }
+
+  state.scmTab = 'kulakan';
+  setView('scm');
+  showToast(`Form kulakan diarahkan ke ${pemasok.nama}.`, 'success');
+}
+
+function showHubungiSupplierModal(pemasokId) {
+  const p = Store.data.pemasok.find((x) => x.id === Number(pemasokId));
+  if (!p) return;
+
+  const suggestions = Store.getSupplierSuggestions();
+  const match = suggestions.rankedSuppliers.find((r) => r.pemasok.id === p.id);
+  const itemsToOrder = match?.itemsSaran?.length
+    ? match.itemsSaran
+    : (p.daftarHarga || []).slice(0, 3).map((h) => {
+        const b = Store.data.stok.find((s) => s.id === h.bahanId);
+        return {
+          namaBahan: b?.nama || 'Bahan',
+          satuan: b?.satuan || 'unit',
+          qty: 1,
+          hargaSatuan: h.harga,
+        };
+      });
+
+  const pesanLines = [
+    `Halo ${p.pic || p.nama}, kami dari Kedai Ndrojos (Demo) ingin memesan bahan berikut:`,
+    ...itemsToOrder.map((it) => `- ${it.namaBahan}: ${it.qty} ${it.satuan} (${formatRp(it.hargaSatuan)}/${it.satuan})`),
+    p.layananAntar ? `Mohon info pengiriman (${p.estimasiKirim}). Terima kasih.` : 'Akan kami ambil di tempat. Terima kasih.',
+  ].join('\n');
+
+  const telDigits = String(p.kontak || '').replace(/[^0-9+]/g, '');
+
+  openModal(`Kontak Supplier — ${p.nama}`, `
+    <div class="form-grid">
+      <div class="supplier-contact-box" style="margin:0;">
+        <div class="supplier-contact-row">
+          <span class="supplier-contact-meta">${svgIcon('phone', 15)} <span>${escapeHtml(p.pic || 'Kontak Utama')}</span></span>
+          <span class="badge ${p.layananAntar ? 'badge-success' : 'badge-muted'}">${p.layananAntar ? 'Layanan Antar' : 'Ambil Sendiri'}</span>
+        </div>
+        <div class="supplier-contact-row">
+          <strong>${escapeHtml(p.kontak)}</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(p.kontak)}" data-copy-label="Nomor Supplier">
+              ${svgIcon('copy', 13)}<span>Salin Nomor</span>
+            </button>
+            ${telDigits ? `<a class="btn btn-primary btn-sm" href="tel:${escapeHtml(telDigits)}">${svgIcon('phone', 13)}<span>Telepon</span></a>` : ''}
+          </div>
+        </div>
+        <div><strong>Jam Operasional:</strong> ${escapeHtml(p.jamOperasional || '-')}</div>
+        <div><strong>Area / Alamat:</strong> ${escapeHtml(p.alamat || '-')}</div>
+        <div><strong>Pengiriman:</strong> ${escapeHtml(p.syaratAntar || '-')} (${escapeHtml(p.estimasiKirim || '-')})</div>
+        ${p.catatanKontak ? `<div><strong>Catatan:</strong> ${escapeHtml(p.catatanKontak)}</div>` : ''}
+      </div>
+
+      <div class="field">
+        <label for="supplier-draft-msg">Template Pesan Order Cepat (Siap Salin)</label>
+        <textarea id="supplier-draft-msg" class="textarea" rows="5">${escapeHtml(pesanLines)}</textarea>
+      </div>
+
+      <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+        <button type="button" class="btn btn-outline" id="btn-copy-order-msg">
+          ${svgIcon('copy', 14)}<span>Salin Pesan Order</span>
+        </button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-outline" data-action="close-modal">Tutup</button>
+          <button type="button" class="btn btn-primary" data-order-pemasok="${p.id}">Buat Form Pembelian (PO)</button>
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function showSupplierSuggestionModal(bahanId) {
+  const bahan = Store.data.stok.find((s) => s.id === Number(bahanId));
+  if (!bahan) return;
+  const perbandingan = Store.getPerbandinganPemasok();
+  const row = perbandingan.find((r) => r.bahan.id === bahan.id);
+  const offers = row ? row.penawaran : [];
+
+  openModal(`Suggestion Supplier — ${bahan.nama}`, `
+    <div class="form-grid">
+      <div class="total-box" style="margin:0;">
+        <div class="total-row">
+          <span>Stok Saat Ini / Batas Minimum</span>
+          <span class="badge ${bahan.jumlah <= bahan.minStok ? 'badge-danger' : 'badge-success'}">
+            ${bahan.jumlah} / ${bahan.minStok} ${escapeHtml(bahan.satuan)}
+          </span>
+        </div>
+      </div>
+
+      ${offers.length === 0 ? `
+        <p style="color:var(--text-muted);margin:0;">Belum ada supplier yang mendaftarkan harga untuk ${escapeHtml(bahan.nama)}. Anda dapat menambahkan harga di menu Supplier &amp; Pembelian.</p>
+      ` : offers.map((o, idx) => `
+        <div class="supplier-contact-box" style="margin:0;${idx === 0 ? 'border-color:var(--primary);background:#fff7ed;' : ''}">
+          <div class="supplier-contact-row">
+            <strong>${idx === 0 ? 'Rekomendasi #1 · ' : `Alternatif #${idx + 1} · `}${escapeHtml(o.namaPemasok)}</strong>
+            <span class="badge ${o.isTermurah ? 'badge-success' : 'badge-muted'}">${formatRp(o.harga)}/${escapeHtml(bahan.satuan)}</span>
+          </div>
+          <div class="supplier-contact-row">
+            <span>PIC: ${escapeHtml(o.pic)} · <strong>${escapeHtml(o.kontak)}</strong></span>
+            <span>${o.layananAntar ? 'Ada Layanan Antar' : 'Ambil Sendiri'}</span>
+          </div>
+          <div class="supplier-actions" style="margin-top:4px;">
+            <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(o.kontak)}" data-copy-label="Kontak Supplier">Salin Kontak</button>
+            <button type="button" class="btn btn-primary btn-sm" data-order-pemasok="${o.pemasokId}">Kulakan ke Supplier Ini</button>
+          </div>
+        </div>
+      `).join('')}
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn btn-outline" data-action="close-modal">Tutup</button>
+        <button type="button" class="btn btn-primary" data-modal-nav="scm">Buka Halaman Supplier</button>
+      </div>
+    </div>
+  `);
 }
 
 // ── Modals ────────────────────────────────────────────────────────────────────
@@ -1068,20 +1232,36 @@ function showPemasokModal(pemasokId = null) {
     `;
   }).join('');
 
-  openModal(p ? `Edit Pemasok: ${p.nama}` : 'Tambah Pemasok Baru (Dummy)', `
+  openModal(p ? `Edit Supplier: ${p.nama}` : 'Tambah Supplier Baru (Dummy)', `
     <form id="form-pemasok" class="form-grid" data-pemasok-id="${p ? p.id : ''}">
-      <div class="field">
-        <label for="pm-nama">Nama Pemasok</label>
-        <input id="pm-nama" class="input" value="${escapeHtml(p?.nama || '')}" required placeholder="Contoh: Pemasok Demo Grosir" />
+      <div class="form-row-2">
+        <div class="field">
+          <label for="pm-nama">Nama Supplier / Pemasok</label>
+          <input id="pm-nama" class="input" value="${escapeHtml(p?.nama || '')}" required placeholder="Contoh: Pemasok Demo Grosir" />
+        </div>
+        <div class="field">
+          <label for="pm-pic">Nama Kontak / PIC (Dummy)</label>
+          <input id="pm-pic" class="input" value="${escapeHtml(p?.pic || '')}" placeholder="Contoh: Pak Andi (Dummy)" />
+        </div>
       </div>
       <div class="form-row-2">
         <div class="field">
-          <label for="pm-kontak">Kontak (Dummy)</label>
+          <label for="pm-kontak">Nomor Kontak / HP (Dummy)</label>
           <input id="pm-kontak" class="input" value="${escapeHtml(p?.kontak || '0800-0000-0000 (Dummy)')}" />
         </div>
         <div class="field">
+          <label for="pm-jam">Jam Operasional</label>
+          <input id="pm-jam" class="input" value="${escapeHtml(p?.jamOperasional || '06:00 – 16:00 WIB')}" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field">
           <label for="pm-alamat">Area / Alamat (Dummy)</label>
           <input id="pm-alamat" class="input" value="${escapeHtml(p?.alamat || '')}" placeholder="Area contoh" />
+        </div>
+        <div class="field">
+          <label for="pm-rating">Rating Supplier (1 – 5)</label>
+          <input id="pm-rating" class="input" type="number" step="0.1" min="1" max="5" value="${escapeHtml(p?.rating ?? 4.5)}" />
         </div>
       </div>
       <div class="form-row-2">
@@ -1097,9 +1277,15 @@ function showPemasokModal(pemasokId = null) {
           <input id="pm-estimasi" class="input" value="${escapeHtml(p?.estimasiKirim || 'Same day')}" />
         </div>
       </div>
-      <div class="field">
-        <label for="pm-syarat">Syarat &amp; Ongkos Antar</label>
-        <input id="pm-syarat" class="input" value="${escapeHtml(p?.syaratAntar || '')}" placeholder="Contoh: Gratis antar min Rp50.000" />
+      <div class="form-row-2">
+        <div class="field">
+          <label for="pm-syarat">Syarat &amp; Ongkos Antar</label>
+          <input id="pm-syarat" class="input" value="${escapeHtml(p?.syaratAntar || '')}" placeholder="Contoh: Gratis antar min Rp50.000" />
+        </div>
+        <div class="field">
+          <label for="pm-catatan">Catatan Kontak</label>
+          <input id="pm-catatan" class="input" value="${escapeHtml(p?.catatanKontak || '')}" placeholder="Contoh: Pesan H-1 untuk ayam" />
+        </div>
       </div>
       <div class="field">
         <label>Daftar Harga Bahan Baku yang Ditawarkan (Rp)</label>
@@ -1112,7 +1298,7 @@ function showPemasokModal(pemasokId = null) {
       </div>
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
-        <button type="submit" class="btn btn-primary">Simpan Pemasok</button>
+        <button type="submit" class="btn btn-primary">Simpan Supplier</button>
       </div>
     </form>
   `);
@@ -1154,6 +1340,8 @@ function renderDashboard() {
   const belumBayar = Store.getPesananBelumBayar();
   const topMenus = Store.getTopMenus(5, 'semua');
   const arusHarian = Store.getArusKasHarian(7);
+  const supplierSuggest = Store.getSupplierSuggestions();
+  const topSupplier = supplierSuggest.topRecommendation;
 
   const totalProduk = Store.data.menu.length;
   const totalMakanan = Store.data.menu.filter((m) => (m.jenis || (m.kategori === 'Minuman' ? 'Minuman' : 'Makanan')) === 'Makanan').length;
@@ -1201,6 +1389,7 @@ function renderDashboard() {
         </p>
         <div class="welcome-actions">
           <button class="btn btn-primary btn-sm" data-nav="kasir">Buka Kasir &amp; Pesanan</button>
+          <button class="btn btn-outline btn-sm" data-nav="scm">Supplier &amp; Kontak</button>
           <button class="btn btn-outline btn-sm" data-nav="utang">Cek Utang Pelanggan</button>
           <button class="btn btn-outline btn-sm" data-nav="dapur">Pantau Dapur (${dapurAktif.length})</button>
         </div>
@@ -1260,9 +1449,42 @@ function renderDashboard() {
       </div>
       <div class="notif-actions">
         <button class="btn btn-outline btn-sm" data-nav="stok">Lihat Stok</button>
+        <button class="btn btn-outline btn-sm" data-nav="scm">Kontak &amp; Suggestion Supplier</button>
         ${lowStok.length > 0 ? `<button class="btn btn-danger btn-sm" data-action="muat-kulakan">Buat Daftar Kulakan</button>` : ''}
       </div>
     </section>
+
+    ${topSupplier ? `
+      <section class="supplier-suggest-hero" aria-label="Suggestion Supplier">
+        <div class="card-header" style="margin-bottom:8px;">
+          <div>
+            <span class="badge ${lowStok.length > 0 ? 'badge-warning' : 'badge-success'}">${lowStok.length > 0 ? 'Suggestion Supplier Untuk Stok Menipis' : 'Supplier Terbaik Tersedia'}</span>
+            <h2 class="card-title" style="margin-top:6px;">
+              <span class="title-icon">${svgIcon('truck', 17)}</span>
+              ${escapeHtml(topSupplier.pemasok.nama)}
+            </h2>
+            <small class="card-sub">${escapeHtml(topSupplier.alasan)}</small>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(topSupplier.pemasok.kontak)}" data-copy-label="Kontak Supplier">
+              ${svgIcon('copy', 14)}<span>${escapeHtml(topSupplier.pemasok.kontak)}</span>
+            </button>
+            <button class="btn btn-outline btn-sm" data-hubungi-pemasok="${topSupplier.pemasok.id}">
+              ${svgIcon('phone', 14)}<span>Hubungi / Order</span>
+            </button>
+            <button class="btn btn-primary btn-sm" data-order-pemasok="${topSupplier.pemasok.id}">Beli Sekarang</button>
+          </div>
+        </div>
+        ${topSupplier.itemsSaran.length > 0 ? `
+          <div style="font-size:0.84rem;color:var(--text-muted);">
+            <strong>Saran belanja:</strong>
+            ${topSupplier.itemsSaran.map((it) => `${escapeHtml(it.namaBahan)} (${it.qty} ${escapeHtml(it.satuan)} · ${formatRp(it.subtotal)})`).join(' · ')}
+            — Estimasi total: <strong>${formatRp(topSupplier.estimasiTotal)}</strong>
+            ${topSupplier.estimasiHemat > 0 ? `<span class="badge badge-success" style="margin-left:6px;">Hemat ${formatRp(topSupplier.estimasiHemat)}</span>` : ''}
+          </div>
+        ` : ''}
+      </section>
+    ` : ''}
 
     <!-- Ringkasan KPI Utama -->
     <div class="grid grid-kpi-6">
@@ -1900,6 +2122,7 @@ function renderStok() {
           <button class="tab-btn ${state.stokTab === 'mutasi' ? 'active' : ''}" data-stok-tab="mutasi">Riwayat Mutasi Stok (${Store.data.mutasiStok.length})</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" data-nav="scm">${svgIcon('truck', 14)}<span>Supplier &amp; Kontak</span></button>
           <button class="btn btn-outline btn-sm" id="btn-open-pemakaian">${svgIcon('minus', 14)}<span>Pemakaian Produksi</span></button>
           <button class="btn btn-outline btn-sm" id="btn-open-opname">${svgIcon('file', 14)}<span>Stock Opname</span></button>
           <button class="btn btn-primary btn-sm" id="btn-open-tambah-bahan">${svgIcon('plus', 14)}<span>Bahan Baru</span></button>
@@ -1936,6 +2159,7 @@ function renderStok() {
                     <td>
                       <button class="btn btn-outline btn-sm" data-quick-pakai="${s.id}">Pakai</button>
                       <button class="btn btn-outline btn-sm" data-quick-opname="${s.id}">Opname</button>
+                      <button class="btn btn-outline btn-sm" data-suggest-bahan="${s.id}">Supplier</button>
                       <button class="btn btn-danger btn-sm" data-hapus-bahan="${s.id}">Hapus</button>
                     </td>
                   </tr>
@@ -1980,16 +2204,205 @@ function renderScm() {
   initPoDefaults();
   const lowStok = Store.getNotifikasiStok();
   const perbandingan = Store.getPerbandinganPemasok();
+  const suggestions = Store.getSupplierSuggestions();
+  const topSupplier = suggestions.topRecommendation;
   const selectedPemasok = Store.data.pemasok.find((p) => p.id === Number(state.poPemasokId)) || Store.data.pemasok[0];
   const totalPo = state.poItems.reduce((sum, it) => sum + Math.round((Number(it.qty) || 0) * (Number(it.hargaSatuan) || 0)), 0);
 
+  const searchLower = state.supplierSearch.trim().toLowerCase();
+  const filteredSuppliers = suggestions.rankedSuppliers.filter(({ pemasok: p }) => {
+    if (state.supplierFilterAntar === 'antar' && !p.layananAntar) return false;
+    if (!searchLower) return true;
+    const komoditasText = (p.daftarHarga || [])
+      .map((h) => Store.data.stok.find((s) => s.id === h.bahanId)?.nama || '')
+      .join(' ')
+      .toLowerCase();
+    return (
+      p.nama.toLowerCase().includes(searchLower) ||
+      (p.pic || '').toLowerCase().includes(searchLower) ||
+      (p.kontak || '').toLowerCase().includes(searchLower) ||
+      (p.alamat || '').toLowerCase().includes(searchLower) ||
+      komoditasText.includes(searchLower)
+    );
+  });
+
   return `
     <div class="tabs">
-      <button class="tab-btn ${state.scmTab === 'kulakan' ? 'active' : ''}" data-scm-tab="kulakan">Daftar Kulakan &amp; Pembelian</button>
-      <button class="tab-btn ${state.scmTab === 'pemasok' ? 'active' : ''}" data-scm-tab="pemasok">Perbandingan &amp; Data Pemasok (${Store.data.pemasok.length})</button>
+      <button class="tab-btn ${state.scmTab === 'supplier' ? 'active' : ''}" data-scm-tab="supplier">Supplier, Kontak &amp; Suggestion (${Store.data.pemasok.length})</button>
+      <button class="tab-btn ${state.scmTab === 'kulakan' ? 'active' : ''}" data-scm-tab="kulakan">Pembelian Bahan Baku (PO)</button>
+      <button class="tab-btn ${state.scmTab === 'perbandingan' ? 'active' : ''}" data-scm-tab="perbandingan">Perbandingan Harga</button>
     </div>
 
-    ${state.scmTab === 'kulakan' ? `
+    ${state.scmTab === 'supplier' ? `
+      <!-- Panel Suggestion Supplier -->
+      <section class="supplier-suggest-hero">
+        <div class="card-header" style="margin-bottom:10px;">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('lightbulb', 17)}</span>Suggestion Supplier Otomatis</h2>
+            <small class="card-sub">
+              ${lowStok.length > 0
+                ? `Ditemukan ${lowStok.length} bahan baku menipis/habis. Rekomendasi diurutkan dari cakupan bahan, harga termurah, layanan antar, dan rating.`
+                : 'Semua stok bahan masih aman. Berikut rekomendasi supplier terbaik berdasarkan harga, layanan antar, dan rating.'}
+            </small>
+          </div>
+          ${lowStok.length > 0 ? `<button class="btn btn-warning btn-sm" data-action="muat-kulakan">Muat Semua ke Pembelian</button>` : ''}
+        </div>
+
+        <div class="supplier-suggest-grid">
+          ${topSupplier ? `
+            <div class="card" style="box-shadow:none;border-color:#fed7aa;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <span class="badge badge-success">Rekomendasi #1 Terbaik</span>
+                  <h3 class="card-title" style="margin-top:6px;">${escapeHtml(topSupplier.pemasok.nama)}</h3>
+                  <small style="color:var(--text-muted);">${escapeHtml(topSupplier.alasan)}</small>
+                </div>
+                <span class="badge badge-info">${svgIcon('star', 12)} ${Number(topSupplier.pemasok.rating || 4.5).toFixed(1)}</span>
+              </div>
+
+              <div class="supplier-contact-box">
+                <div class="supplier-contact-row">
+                  <span class="supplier-contact-meta">${svgIcon('phone', 14)} ${escapeHtml(topSupplier.pemasok.pic)} · ${escapeHtml(topSupplier.pemasok.kontak)}</span>
+                  <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(topSupplier.pemasok.kontak)}" data-copy-label="Kontak Supplier">
+                    ${svgIcon('copy', 13)}<span>Salin</span>
+                  </button>
+                </div>
+                <div style="color:var(--text-muted);">
+                  ${escapeHtml(topSupplier.pemasok.jamOperasional)} · ${escapeHtml(topSupplier.pemasok.syaratAntar)}
+                </div>
+              </div>
+
+              ${topSupplier.itemsSaran.length > 0 ? `
+                <div style="font-size:0.84rem;margin-bottom:10px;">
+                  <strong>Rekomendasi item kulakan (${topSupplier.itemsSaran.length}):</strong>
+                  <ul style="margin:6px 0 0;padding-left:18px;">
+                    ${topSupplier.itemsSaran.map((it) => `
+                      <li>${escapeHtml(it.namaBahan)} (${it.qty} ${escapeHtml(it.satuan)}) — <strong>${formatRp(it.subtotal)}</strong> ${it.isTermurah ? '<span class="badge badge-success">Termurah</span>' : ''}</li>
+                    `).join('')}
+                  </ul>
+                  <div style="margin-top:6px;">
+                    Estimasi Total: <strong>${formatRp(topSupplier.estimasiTotal)}</strong>
+                    ${topSupplier.estimasiHemat > 0 ? `<span class="badge badge-success" style="margin-left:6px;">Hemat ${formatRp(topSupplier.estimasiHemat)}</span>` : ''}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="supplier-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-hubungi-pemasok="${topSupplier.pemasok.id}">
+                  ${svgIcon('phone', 14)}<span>Hubungi &amp; Draft Order</span>
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" data-order-pemasok="${topSupplier.pemasok.id}">
+                  Buat Pembelian (PO)
+                </button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="card" style="box-shadow:none;">
+            <div class="card-header" style="margin-bottom:8px;">
+              <h3 class="card-title">Suggestion Per Bahan Menipis (${suggestions.perBahanSuggestions.length})</h3>
+            </div>
+            ${suggestions.perBahanSuggestions.length === 0 ? `
+              <p style="color:var(--text-muted);margin:0;font-size:0.86rem;">Belum ada bahan yang menyentuh batas minimum. Anda tetap dapat memilih supplier di bawah ini.</p>
+            ` : `
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                ${suggestions.perBahanSuggestions.map((item) => `
+                  <div class="supplier-contact-box" style="margin:0;">
+                    <div class="supplier-contact-row">
+                      <strong>${escapeHtml(item.bahan.nama)} <span class="badge badge-danger">Sisa ${item.bahan.jumlah} ${escapeHtml(item.bahan.satuan)}</span></strong>
+                      <small>Saran beli: <strong>${item.bahan.qtySaran} ${escapeHtml(item.bahan.satuan)}</strong></small>
+                    </div>
+                    ${item.best ? `
+                      <div class="supplier-contact-row">
+                        <span>Terbaik: <strong>${escapeHtml(item.best.namaPemasok)}</strong> (${formatRp(item.best.harga)}/${escapeHtml(item.bahan.satuan)})</span>
+                        <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(item.best.kontak)}" data-copy-label="Kontak">${escapeHtml(item.best.kontak)}</button>
+                      </div>
+                      ${item.alternatif ? `<small style="color:var(--text-muted);">Alternatif: ${escapeHtml(item.alternatif.namaPemasok)} (${formatRp(item.alternatif.harga)})</small>` : ''}
+                    ` : `<small style="color:var(--text-muted);">Belum ada penawaran supplier untuk bahan ini.</small>`}
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      </section>
+
+      <!-- Direktori Kontak Supplier -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('phone', 17)}</span>Direktori Kontak &amp; Katalog Supplier (${filteredSuppliers.length})</h2>
+            <small class="card-sub">Cari supplier berdasarkan nama, PIC, nomor kontak, atau bahan baku</small>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-open-tambah-pemasok">${svgIcon('plus', 14)}<span>Tambah Supplier</span></button>
+        </div>
+
+        <div class="supplier-toolbar">
+          <input id="supplier-search" class="input" style="max-width:340px;" type="search"
+            placeholder="Cari supplier, ayam, sayur, kontak..." value="${escapeHtml(state.supplierSearch)}" />
+          <div class="tabs" style="margin:0;">
+            <button type="button" class="tab-btn ${state.supplierFilterAntar === 'semua' ? 'active' : ''}" data-supplier-filter="semua">Semua Supplier</button>
+            <button type="button" class="tab-btn ${state.supplierFilterAntar === 'antar' ? 'active' : ''}" data-supplier-filter="antar">Ada Layanan Antar</button>
+          </div>
+        </div>
+
+        ${filteredSuppliers.length === 0 ? `
+          <p style="color:var(--text-muted);margin:0;">Tidak ada supplier yang cocok dengan pencarian.</p>
+        ` : `
+          <div class="grid grid-2">
+            ${filteredSuppliers.map(({ pemasok: p, itemsSaran, alasan }, idx) => `
+              <article class="card" style="box-shadow:none;">
+                <div class="card-header" style="margin-bottom:8px;">
+                  <div>
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px;">
+                      ${idx === 0 && lowStok.length > 0 && itemsSaran.length > 0 ? '<span class="badge badge-success">Saran Utama</span>' : ''}
+                      <span class="badge ${p.layananAntar ? 'badge-info' : 'badge-muted'}">${p.layananAntar ? 'Layanan Antar' : 'Ambil Sendiri'}</span>
+                      <span class="badge badge-warning">Rating ${Number(p.rating || 4.5).toFixed(1)}</span>
+                    </div>
+                    <h3 class="card-title">${escapeHtml(p.nama)}</h3>
+                    <small style="color:var(--text-muted);">${escapeHtml(alasan)}</small>
+                  </div>
+                  <button type="button" class="btn btn-outline btn-sm" data-edit-pemasok="${p.id}">Edit</button>
+                </div>
+
+                <div class="supplier-contact-box">
+                  <div class="supplier-contact-row">
+                    <span class="supplier-contact-meta">${svgIcon('phone', 14)} <span>${escapeHtml(p.pic || '-')} · ${escapeHtml(p.kontak)}</span></span>
+                    <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(p.kontak)}" data-copy-label="Nomor Kontak">
+                      ${svgIcon('copy', 13)}<span>Salin</span>
+                    </button>
+                  </div>
+                  <div style="color:var(--text-muted);">
+                    <span>${escapeHtml(p.alamat)} · Jam: ${escapeHtml(p.jamOperasional || '-')}</span>
+                  </div>
+                  <div style="color:var(--text-muted);">
+                    <span>Pengiriman: ${escapeHtml(p.syaratAntar)} (${escapeHtml(p.estimasiKirim)})</span>
+                  </div>
+                  ${p.catatanKontak ? `<div style="color:var(--primary);font-size:0.8rem;">${escapeHtml(p.catatanKontak)}</div>` : ''}
+                </div>
+
+                <div style="font-size:0.83rem;color:var(--text-muted);margin-bottom:10px;">
+                  <strong style="color:var(--text);">Komoditas &amp; Harga (${(p.daftarHarga || []).length}):</strong>
+                  ${(p.daftarHarga || []).map((h) => {
+                    const b = Store.data.stok.find((s) => s.id === h.bahanId);
+                    return b ? `${escapeHtml(b.nama)} (${formatRp(h.harga)})` : '';
+                  }).filter(Boolean).join(', ') || 'Belum ada daftar harga'}
+                </div>
+
+                <div class="supplier-actions">
+                  <button type="button" class="btn btn-outline btn-sm" data-hubungi-pemasok="${p.id}">
+                    ${svgIcon('phone', 14)}<span>Hubungi / Draft Pesan</span>
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" data-order-pemasok="${p.id}">
+                    Beli ke Supplier Ini
+                  </button>
+                </div>
+              </article>
+            `).join('')}
+          </div>
+        `}
+      </section>
+    ` : state.scmTab === 'kulakan' ? `
       <div class="grid grid-2">
         <section class="card">
           <div class="card-header">
@@ -2002,7 +2415,7 @@ function renderScm() {
             <div class="table-wrap">
               <table style="min-width:440px;">
                 <thead>
-                  <tr><th>Bahan</th><th class="num">Sisa / Min</th><th>Rekomendasi Pemasok Termurah</th></tr>
+                  <tr><th>Bahan</th><th class="num">Sisa / Min</th><th>Rekomendasi Supplier &amp; Kontak</th></tr>
                 </thead>
                 <tbody>
                   ${lowStok.map((s) => {
@@ -2014,7 +2427,7 @@ function renderScm() {
                         <td class="num"><span class="badge badge-danger">${s.jumlah} / ${s.minStok} ${escapeHtml(s.satuan)}</span></td>
                         <td>
                           ${best
-                            ? `<strong>${escapeHtml(best.namaPemasok)}</strong> (${formatRp(best.harga)}/${escapeHtml(s.satuan)}) ${best.layananAntar ? '<span class="badge badge-info">Antar</span>' : ''}`
+                            ? `<strong>${escapeHtml(best.namaPemasok)}</strong> (${formatRp(best.harga)}/${escapeHtml(s.satuan)}) ${best.layananAntar ? '<span class="badge badge-info">Antar</span>' : ''}<br/><small style="color:var(--text-muted);">${escapeHtml(best.kontak)}</small>`
                             : 'Belum ada penawaran'}
                         </td>
                       </tr>
@@ -2028,11 +2441,11 @@ function renderScm() {
 
         <section class="card">
           <div class="card-header">
-            <h2 class="card-title"><span class="title-icon">${svgIcon('file', 17)}</span>Catat Pembelian ke Pemasok</h2>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('file', 17)}</span>Catat Pembelian ke Supplier</h2>
           </div>
           <form id="form-pembelian" class="form-grid">
             <div class="field">
-              <label for="po-pemasok">Pilih Pemasok</label>
+              <label for="po-pemasok">Pilih Supplier</label>
               <select id="po-pemasok" class="select">
                 ${Store.data.pemasok.map((p) => `
                   <option value="${p.id}" ${Number(state.poPemasokId) === p.id ? 'selected' : ''}>
@@ -2040,7 +2453,18 @@ function renderScm() {
                   </option>
                 `).join('')}
               </select>
-              ${selectedPemasok ? `<small style="color:var(--text-muted);">Info antar: ${escapeHtml(selectedPemasok.syaratAntar)} (${escapeHtml(selectedPemasok.estimasiKirim)})</small>` : ''}
+              ${selectedPemasok ? `
+                <div class="supplier-contact-box" style="margin:6px 0 0;">
+                  <div class="supplier-contact-row">
+                    <span><strong>${escapeHtml(selectedPemasok.pic)}</strong> · ${escapeHtml(selectedPemasok.kontak)}</span>
+                    <div style="display:flex;gap:6px;">
+                      <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(selectedPemasok.kontak)}" data-copy-label="Kontak Supplier">Salin</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-hubungi-pemasok="${selectedPemasok.id}">Draft Order</button>
+                    </div>
+                  </div>
+                  <small style="color:var(--text-muted);">Info antar: ${escapeHtml(selectedPemasok.syaratAntar)} (${escapeHtml(selectedPemasok.estimasiKirim)})</small>
+                </div>
+              ` : ''}
             </div>
 
             <div class="table-wrap">
@@ -2093,7 +2517,7 @@ function renderScm() {
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Kode</th><th>Waktu</th><th>Pemasok</th><th>Rincian Bahan</th><th class="num">Total Biaya</th></tr>
+              <tr><th>Kode</th><th>Waktu</th><th>Supplier</th><th>Rincian Bahan</th><th class="num">Total Biaya</th></tr>
             </thead>
             <tbody>
               ${Store.data.pembelian.map((po) => `
@@ -2112,16 +2536,16 @@ function renderScm() {
     ` : `
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title"><span class="title-icon">${svgIcon('truck', 17)}</span>Perbandingan Harga &amp; Layanan Antar-Pemasok</h2>
-          <button class="btn btn-primary btn-sm" id="btn-open-tambah-pemasok">${svgIcon('plus', 14)}<span>Tambah Pemasok</span></button>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('truck', 17)}</span>Perbandingan Harga &amp; Layanan Antar-Supplier</h2>
+          <button class="btn btn-primary btn-sm" id="btn-open-tambah-pemasok">${svgIcon('plus', 14)}<span>Tambah Supplier</span></button>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Bahan Baku</th>
-                <th>Pemasok &amp; Harga Penawaran</th>
-                <th>Rekomendasi Termurah</th>
+                <th>Supplier &amp; Harga Penawaran</th>
+                <th>Rekomendasi Termurah &amp; Kontak</th>
               </tr>
             </thead>
             <tbody>
@@ -2143,7 +2567,12 @@ function renderScm() {
                     </td>
                     <td>
                       <strong>${escapeHtml(best.namaPemasok)}</strong><br/>
-                      <small style="color:var(--text-muted);">${formatRp(best.harga)}/${escapeHtml(row.bahan.satuan)} · ${escapeHtml(best.syaratAntar)}</small>
+                      <small style="color:var(--text-muted);">${formatRp(best.harga)}/${escapeHtml(row.bahan.satuan)} · ${escapeHtml(best.syaratAntar)}</small><br/>
+                      <small><strong>${escapeHtml(best.pic)}</strong> · ${escapeHtml(best.kontak)}</small>
+                      <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" data-copy-text="${escapeHtml(best.kontak)}" data-copy-label="Kontak Supplier">Salin</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-order-pemasok="${best.pemasokId}">Kulakan</button>
+                      </div>
                     </td>
                   </tr>
                 `;
@@ -2152,32 +2581,6 @@ function renderScm() {
           </table>
         </div>
       </section>
-
-      <div class="grid grid-2" style="margin-top:18px;">
-        ${Store.data.pemasok.map((p) => `
-          <section class="card">
-            <div class="card-header">
-              <div>
-                <h3 class="card-title">${escapeHtml(p.nama)}</h3>
-                <small style="color:var(--text-muted);">${escapeHtml(p.kontak)} · ${escapeHtml(p.alamat)}</small>
-              </div>
-              <button class="btn btn-outline btn-sm" data-edit-pemasok="${p.id}">Edit Harga</button>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
-              <span class="badge ${p.layananAntar ? 'badge-success' : 'badge-muted'}">${p.layananAntar ? 'Layanan Antar Tersedia' : 'Ambil Sendiri'}</span>
-              <span class="badge badge-info">${escapeHtml(p.estimasiKirim)}</span>
-            </div>
-            <p style="margin:0 0 8px;font-size:0.86rem;color:var(--text-muted);">Syarat antar: ${escapeHtml(p.syaratAntar)}</p>
-            <div style="font-size:0.84rem;">
-              <strong>Komoditas (${(p.daftarHarga || []).length}):</strong>
-              ${(p.daftarHarga || []).map((h) => {
-                const b = Store.data.stok.find((s) => s.id === h.bahanId);
-                return b ? `${escapeHtml(b.nama)} (${formatRp(h.harga)})` : '';
-              }).filter(Boolean).join(', ') || 'Belum ada daftar harga'}
-            </div>
-          </section>
-        `).join('')}
-      </div>
     `}
   `;
 }
@@ -2809,6 +3212,27 @@ function bindGlobalEvents() {
       render();
       return;
     }
+    if (target.dataset.supplierFilter) {
+      state.supplierFilterAntar = target.dataset.supplierFilter;
+      render();
+      return;
+    }
+    if (target.dataset.copyText !== undefined) {
+      copyTextToClipboard(target.dataset.copyText, target.dataset.copyLabel || 'Kontak');
+      return;
+    }
+    if (target.dataset.hubungiPemasok) {
+      showHubungiSupplierModal(target.dataset.hubungiPemasok);
+      return;
+    }
+    if (target.dataset.orderPemasok) {
+      muatKulakanUntukPemasok(target.dataset.orderPemasok);
+      return;
+    }
+    if (target.dataset.suggestBahan) {
+      showSupplierSuggestionModal(target.dataset.suggestBahan);
+      return;
+    }
     if (target.id === 'btn-po-add-row') {
       const first = Store.data.stok[0];
       const pem = Store.data.pemasok.find((p) => p.id === Number(state.poPemasokId));
@@ -2896,6 +3320,17 @@ function bindGlobalEvents() {
       state.utangCari = t.value;
       render();
       const restored = document.getElementById('utang-search');
+      if (restored) {
+        restored.focus();
+        restored.setSelectionRange(pos, pos);
+      }
+      return;
+    }
+    if (t.id === 'supplier-search') {
+      const pos = t.selectionStart;
+      state.supplierSearch = t.value;
+      render();
+      const restored = document.getElementById('supplier-search');
       if (restored) {
         restored.focus();
         restored.setSelectionRange(pos, pos);
@@ -3122,6 +3557,25 @@ function bindGlobalEvents() {
       window.print();
       return;
     }
+    if (btn.dataset.copyText !== undefined) {
+      copyTextToClipboard(btn.dataset.copyText, btn.dataset.copyLabel || 'Kontak');
+      return;
+    }
+    if (btn.id === 'btn-copy-order-msg') {
+      const msgEl = document.getElementById('supplier-draft-msg');
+      copyTextToClipboard(msgEl?.value || '', 'Pesan Order');
+      return;
+    }
+    if (btn.dataset.orderPemasok) {
+      closeModal();
+      muatKulakanUntukPemasok(btn.dataset.orderPemasok);
+      return;
+    }
+    if (btn.dataset.modalNav) {
+      closeModal();
+      setView(btn.dataset.modalNav);
+      return;
+    }
     if (btn.id === 'btn-hapus-menu') {
       const id = Number(btn.dataset.menuId);
       const m = Store.data.menu.find((x) => x.id === id);
@@ -3323,11 +3777,15 @@ function bindGlobalEvents() {
         const pem = Store.simpanPemasok({
           id: form.dataset.pemasokId ? Number(form.dataset.pemasokId) : null,
           nama: document.getElementById('pm-nama').value,
+          pic: document.getElementById('pm-pic')?.value || '',
           kontak: document.getElementById('pm-kontak').value,
+          jamOperasional: document.getElementById('pm-jam')?.value || '',
           alamat: document.getElementById('pm-alamat').value,
+          rating: document.getElementById('pm-rating')?.value || 4.5,
           layananAntar: document.getElementById('pm-antar').value === 'true',
           estimasiKirim: document.getElementById('pm-estimasi').value,
           syaratAntar: document.getElementById('pm-syarat').value,
+          catatanKontak: document.getElementById('pm-catatan')?.value || '',
           daftarHarga,
         });
         closeModal();

@@ -1,4 +1,4 @@
-import { STORAGE_KEY, createInitialDatabase } from './data.js';
+import { STORAGE_KEY, PEMASOK_SEED, createInitialDatabase } from './data.js';
 
 export const roundQty = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -184,6 +184,21 @@ class KedaiStore {
         tanggalLunas: lunas ? (u.tanggalLunas || new Date().toISOString()) : null,
       };
     });
+    this.data.pemasok = (this.data.pemasok || []).map((p) => {
+      const seed = PEMASOK_SEED.find((x) => x.id === p.id);
+      return {
+        ...p,
+        pic: p.pic || seed?.pic || 'Kontak Utama (Dummy)',
+        kontak: p.kontak || seed?.kontak || '0800-0000-0000 (Dummy)',
+        jamOperasional: p.jamOperasional || seed?.jamOperasional || '06:00 – 16:00 WIB',
+        alamat: p.alamat || seed?.alamat || '-',
+        syaratAntar: p.syaratAntar || seed?.syaratAntar || '-',
+        estimasiKirim: p.estimasiKirim || seed?.estimasiKirim || '-',
+        catatanKontak: p.catatanKontak || seed?.catatanKontak || '',
+        rating: Number(p.rating) || seed?.rating || 4.5,
+        daftarHarga: Array.isArray(p.daftarHarga) ? p.daftarHarga : [],
+      };
+    });
     this.data.arusKas = (this.data.arusKas || []).map((a) => ({
       ...a,
       tipe: a.tipe === 'pemasukan' ? 'pemasukan' : 'pengeluaran',
@@ -316,6 +331,10 @@ class KedaiStore {
           penawaran.push({
             pemasokId: p.id,
             namaPemasok: p.nama,
+            pic: p.pic || '-',
+            kontak: p.kontak || '-',
+            jamOperasional: p.jamOperasional || '-',
+            alamat: p.alamat || '-',
             harga: entry.harga,
             layananAntar: Boolean(p.layananAntar),
             syaratAntar: p.syaratAntar || '-',
@@ -334,6 +353,96 @@ class KedaiStore {
         })),
       };
     }).filter((row) => row.penawaran.length > 0);
+  }
+
+  /**
+   * Menghasilkan rekomendasi (suggestion) supplier berdasarkan stok menipis,
+   * harga termurah, layanan antar, dan rating supplier.
+   */
+  getSupplierSuggestions() {
+    const lowStok = this.getNotifikasiStok().map((s) => ({
+      ...s,
+      qtySaran: Math.max(1, Math.ceil((s.minStok * 2) - s.jumlah)),
+    }));
+    const perbandingan = this.getPerbandinganPemasok();
+
+    const perBahanSuggestions = lowStok.map((bahan) => {
+      const row = perbandingan.find((r) => r.bahan.id === bahan.id);
+      const penawaran = row ? [...row.penawaran] : [];
+      penawaran.sort((a, b) => {
+        if (a.harga !== b.harga) return a.harga - b.harga;
+        if (a.layananAntar !== b.layananAntar) return a.layananAntar ? -1 : 1;
+        return b.rating - a.rating;
+      });
+      const best = penawaran[0] || null;
+      const alt = penawaran[1] || null;
+      const hematPerUnit = best && alt ? Math.max(0, alt.harga - best.harga) : 0;
+      return {
+        bahan,
+        best,
+        alternatif: alt,
+        hematTotal: Math.round(hematPerUnit * bahan.qtySaran),
+      };
+    });
+
+    const rankedSuppliers = this.data.pemasok.map((p) => {
+      const itemsSaran = [];
+      let estimasiTotal = 0;
+      let estimasiHemat = 0;
+      let jumlahTermurah = 0;
+
+      for (const bahan of lowStok) {
+        const offer = (p.daftarHarga || []).find((h) => h.bahanId === bahan.id);
+        if (!offer) continue;
+        const row = perbandingan.find((r) => r.bahan.id === bahan.id);
+        const minHarga = row?.penawaran?.[0]?.harga ?? offer.harga;
+        const maxHarga = row?.penawaran?.[row.penawaran.length - 1]?.harga ?? offer.harga;
+        const isTermurah = offer.harga <= minHarga;
+        if (isTermurah) jumlahTermurah += 1;
+        const sub = Math.round(bahan.qtySaran * offer.harga);
+        estimasiTotal += sub;
+        estimasiHemat += Math.max(0, Math.round(bahan.qtySaran * (maxHarga - offer.harga)));
+        itemsSaran.push({
+          bahanId: bahan.id,
+          namaBahan: bahan.nama,
+          satuan: bahan.satuan,
+          qty: bahan.qtySaran,
+          hargaSatuan: offer.harga,
+          subtotal: sub,
+          isTermurah,
+        });
+      }
+
+      const skor =
+        itemsSaran.length * 40 +
+        jumlahTermurah * 20 +
+        (p.layananAntar ? 18 : 0) +
+        (Number(p.rating) || 4) * 4 +
+        Math.min(15, (p.daftarHarga || []).length);
+
+      const alasanList = [];
+      if (itemsSaran.length > 0) alasanList.push(`Tersedia ${itemsSaran.length} bahan menipis`);
+      if (jumlahTermurah > 0) alasanList.push(`${jumlahTermurah} item harga termurah`);
+      if (p.layananAntar) alasanList.push('Ada layanan antar');
+      alasanList.push(`Rating ${Number(p.rating || 4.5).toFixed(1)}/5`);
+
+      return {
+        pemasok: p,
+        itemsSaran,
+        estimasiTotal,
+        estimasiHemat,
+        jumlahTermurah,
+        skor,
+        alasan: alasanList.join(' · '),
+      };
+    }).sort((a, b) => b.skor - a.skor);
+
+    return {
+      lowStok,
+      topRecommendation: rankedSuppliers[0] || null,
+      rankedSuppliers,
+      perBahanSuggestions,
+    };
   }
 
   getRingkasanKeuangan(periode = 'semua') {
@@ -1182,11 +1291,14 @@ class KedaiStore {
       const existing = this.data.pemasok.find((p) => p.id === Number(payload.id));
       if (!existing) throw new Error('Pemasok tidak ditemukan.');
       existing.nama = nama;
+      existing.pic = (payload.pic || '').trim() || existing.pic || 'Kontak Utama (Dummy)';
       existing.kontak = (payload.kontak || '').trim() || '0800-0000-0000 (Dummy)';
+      existing.jamOperasional = (payload.jamOperasional || '').trim() || existing.jamOperasional || '06:00 – 16:00 WIB';
       existing.alamat = (payload.alamat || '').trim() || '-';
       existing.layananAntar = Boolean(payload.layananAntar);
       existing.syaratAntar = (payload.syaratAntar || '').trim() || '-';
       existing.estimasiKirim = (payload.estimasiKirim || '').trim() || '-';
+      existing.catatanKontak = (payload.catatanKontak || '').trim();
       existing.rating = Math.min(5, Math.max(1, Number(payload.rating) || 4.5));
       existing.daftarHarga = daftarHarga;
       this.save();
@@ -1196,11 +1308,14 @@ class KedaiStore {
     const baru = {
       id: nextId(this.data.pemasok),
       nama,
+      pic: (payload.pic || '').trim() || 'Kontak Utama (Dummy)',
       kontak: (payload.kontak || '').trim() || '0800-0000-0000 (Dummy)',
+      jamOperasional: (payload.jamOperasional || '').trim() || '06:00 – 16:00 WIB',
       alamat: (payload.alamat || '').trim() || '-',
       layananAntar: Boolean(payload.layananAntar),
       syaratAntar: (payload.syaratAntar || '').trim() || '-',
       estimasiKirim: (payload.estimasiKirim || '').trim() || '-',
+      catatanKontak: (payload.catatanKontak || '').trim(),
       rating: Math.min(5, Math.max(1, Number(payload.rating) || 4.5)),
       daftarHarga,
     };

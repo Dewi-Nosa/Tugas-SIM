@@ -101,11 +101,14 @@ export const PEMASOK_SEED = [
   {
     id: 1,
     nama: 'Pemasok Demo Sayur Sejahtera',
+    pic: 'Pak Budi (Dummy)',
     kontak: '0800-0000-0101 (Dummy)',
+    jamOperasional: '05:00 – 13:00 WIB',
     alamat: 'Area Pasar Pagi Contoh',
     layananAntar: true,
     syaratAntar: 'Gratis antar min. belanja Rp50.000',
     estimasiKirim: 'Pagi hari (06:00–08:00)',
+    catatanKontak: 'Fast response pagi hari untuk order sayur segar',
     rating: 4.8,
     daftarHarga: [
       { bahanId: 4,  harga: 7800 },
@@ -119,11 +122,14 @@ export const PEMASOK_SEED = [
   {
     id: 2,
     nama: 'Pemasok Demo Sembako Hemat',
+    pic: 'Ibu Sari (Dummy)',
     kontak: '0800-0000-0202 (Dummy)',
+    jamOperasional: '07:00 – 17:00 WIB',
     alamat: 'Area Grosir Contoh',
     layananAntar: true,
     syaratAntar: 'Antar langsung, ongkir Rp5.000 (gratis > Rp150.000)',
     estimasiKirim: 'Same day (1–3 jam)',
+    catatanKontak: 'Bisa kirim daftar belanja via pesan sebelum jam 15:00',
     rating: 4.6,
     daftarHarga: [
       { bahanId: 1,  harga: 12200 },
@@ -140,11 +146,14 @@ export const PEMASOK_SEED = [
   {
     id: 3,
     nama: 'Pemasok Demo Unggas Segar',
+    pic: 'Mas Rian (Dummy)',
     kontak: '0800-0000-0303 (Dummy)',
+    jamOperasional: '04:30 – 11:00 WIB',
     alamat: 'Area Sentra Ternak Contoh',
     layananAntar: true,
     syaratAntar: 'Gratis antar min. 5 kg (pesan H-1)',
     estimasiKirim: 'Pagi hari (05:30–07:00)',
+    catatanKontak: 'Konfirmasi stok ayam potong malam sebelumnya',
     rating: 4.7,
     daftarHarga: [
       { bahanId: 2,  harga: 35500 },
@@ -154,11 +163,14 @@ export const PEMASOK_SEED = [
   {
     id: 4,
     nama: 'Pemasok Demo Pasar Tradisional',
+    pic: 'Pak Slamet (Dummy)',
     kontak: '0800-0000-0404 (Dummy)',
+    jamOperasional: '04:00 – 12:00 WIB',
     alamat: 'Area Kios Contoh',
     layananAntar: false,
     syaratAntar: 'Ambil langsung di tempat',
     estimasiKirim: 'Ambil sendiri',
+    catatanKontak: 'Alternatif lengkap saat bahan mendadak habis',
     rating: 4.2,
     daftarHarga: [
       { bahanId: 1,  harga: 12500 },
