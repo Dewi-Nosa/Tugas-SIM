@@ -1,4 +1,4 @@
-import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js';
+import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261201';
 
 const VIEW_META = {
   dashboard: {
@@ -35,18 +35,13 @@ const VIEW_META = {
   },
   pengaturan: {
     title: 'Pengaturan Sistem & Akun',
-    subtitle: 'Kelola profil kedai, struk, hak akses karyawan, keamanan PIN, dan cadangan data',
+    subtitle: 'Kelola profil kedai, struk, akun, kata sandi, hak akses, dan cadangan data',
   },
 };
 
 const state = {
   view: 'dashboard',
   session: null,
-  loginRole: 'karyawan', // 'karyawan' | 'pemilik'
-  loginAkunId: '',
-  loginNamaManual: '',
-  loginShiftManual: 'Pagi (09:00–16:00)',
-  loginShowPin: false,
   loginError: '',
   pengaturanTab: 'profil', // 'profil' | 'operasional' | 'akses' | 'cadangan' | 'akun_saya'
   kasirKategori: 'Semua', // 'Semua' | 'Makanan' | 'Minuman'
@@ -304,11 +299,6 @@ function updateShellSessionUI() {
     const allowed = Store.canAccessView(role, btn.dataset.view);
     btn.classList.toggle('hidden', !allowed);
   });
-
-  const topSupplierBtn = document.getElementById('topbar-supplier-btn');
-  if (topSupplierBtn) {
-    topSupplierBtn.classList.toggle('hidden', !Store.canAccessView(role, 'scm'));
-  }
 
   const resetBtn = document.getElementById('btn-reset-data');
   if (resetBtn) {
@@ -833,7 +823,7 @@ function showHubungiSupplierModal(pemasokId) {
 
   const namaKedai = Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos';
   const pesanLines = [
-    `Halo ${p.pic || p.nama}, kami dari ${namaKedai} (Demo) ingin memesan bahan berikut:`,
+    `Halo ${p.pic || p.nama}, kami dari ${namaKedai} ingin memesan bahan berikut:`,
     ...itemsToOrder.map((it) => `- ${it.namaBahan}: ${it.qty} ${it.satuan} (${formatRp(it.hargaSatuan)}/${it.satuan})`),
     p.layananAntar ? `Mohon info pengiriman (${p.estimasiKirim}). Terima kasih.` : 'Akan kami ambil di tempat. Terima kasih.',
   ].join('\n');
@@ -1364,22 +1354,22 @@ function showPemasokModal(pemasokId = null) {
     `;
   }).join('');
 
-  openModal(p ? `Edit Supplier: ${p.nama}` : 'Tambah Supplier Baru (Dummy)', `
+  openModal(p ? `Edit Supplier: ${p.nama}` : 'Tambah Supplier Baru', `
     <form id="form-pemasok" class="form-grid" data-pemasok-id="${p ? p.id : ''}">
       <div class="form-row-2">
         <div class="field">
           <label for="pm-nama">Nama Supplier / Pemasok</label>
-          <input id="pm-nama" class="input" value="${escapeHtml(p?.nama || '')}" required placeholder="Contoh: Pemasok Demo Grosir" />
+          <input id="pm-nama" class="input" value="${escapeHtml(p?.nama || '')}" required placeholder="Contoh: Pemasok Grosir" />
         </div>
         <div class="field">
-          <label for="pm-pic">Nama Kontak / PIC (Dummy)</label>
-          <input id="pm-pic" class="input" value="${escapeHtml(p?.pic || '')}" placeholder="Contoh: Pak Andi (Dummy)" />
+          <label for="pm-pic">Nama Kontak / PIC</label>
+          <input id="pm-pic" class="input" value="${escapeHtml(p?.pic || '')}" placeholder="Contoh: Pak Andi" />
         </div>
       </div>
       <div class="form-row-2">
         <div class="field">
-          <label for="pm-kontak">Nomor Kontak / HP (Dummy)</label>
-          <input id="pm-kontak" class="input" value="${escapeHtml(p?.kontak || '0800-0000-0000 (Dummy)')}" />
+          <label for="pm-kontak">Nomor Kontak / HP</label>
+          <input id="pm-kontak" class="input" value="${escapeHtml(p?.kontak || '0812-xxxx-xxxx')}" />
         </div>
         <div class="field">
           <label for="pm-jam">Jam Operasional</label>
@@ -1388,7 +1378,7 @@ function showPemasokModal(pemasokId = null) {
       </div>
       <div class="form-row-2">
         <div class="field">
-          <label for="pm-alamat">Area / Alamat (Dummy)</label>
+          <label for="pm-alamat">Area / Alamat</label>
           <input id="pm-alamat" class="input" value="${escapeHtml(p?.alamat || '')}" placeholder="Area contoh" />
         </div>
         <div class="field">
@@ -3329,145 +3319,36 @@ function getRolePermissionSummary(role) {
 
 function renderLoginScreen() {
   if (!elLoginScreen) return;
-  const profil = Store.data?.pengaturan?.profil || {};
-  const namaKedai = profil.namaKedai || 'Kedai Ndrojos';
-  const tagline = profil.tagline || 'Sistem Operasional Terintegrasi';
-  const role = state.loginRole === 'pemilik' ? 'pemilik' : 'karyawan';
-  const accounts = (Store.data?.akun || []).filter((a) => a.role === role && a.aktif);
-
-  if (!state.loginAkunId || (state.loginAkunId !== 'manual' && !accounts.some((a) => String(a.id) === String(state.loginAkunId)))) {
-    state.loginAkunId = accounts[0] ? String(accounts[0].id) : 'manual';
-  }
-
-  const hasPin = Store.hasPin(role);
-  const isManual = state.loginAkunId === 'manual';
+  const namaKedai = Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos';
 
   elLoginScreen.innerHTML = `
     <div class="login-shell">
       <div class="login-showcase">
-        <div>
-          <div class="login-brand-row">
-            <div class="login-brand-logo" aria-hidden="true">${svgIcon('utensils', 24)}</div>
-            <div>
-              <h1 class="login-brand-name">${escapeHtml(namaKedai)}</h1>
-              <p class="login-brand-tag">${escapeHtml(tagline)}</p>
-            </div>
-          </div>
-
-          <div style="margin-top:26px;">
-            <h2 class="login-showcase-headline">Satu Sistem Terpadu untuk Operasional &amp; Manajemen Kedai</h2>
-            <p class="login-showcase-desc">
-              Masuk sesuai peran kerja Anda untuk mencatat pesanan kasir, memantau antrean dapur, menjaga stok bahan baku, dan mengelola keuangan kedai.
-            </p>
-            <div class="login-feature-list">
-              <div class="login-feature-pill">${svgIcon('cart', 15)}<span>Kasir &amp; Struk Otomatis</span></div>
-              <div class="login-feature-pill">${svgIcon('flame', 15)}<span>Antrean Dapur Real-Time</span></div>
-              <div class="login-feature-pill">${svgIcon('box', 15)}<span>Stok &amp; Opname Bahan</span></div>
-              <div class="login-feature-pill">${svgIcon('trending', 15)}<span>Keuangan &amp; Laporan</span></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="login-showcase-foot">
-          <div><strong>Lokasi:</strong> ${escapeHtml(profil.alamat || 'Seyegan, Sleman, D.I. Yogyakarta')}</div>
-          <div><strong>Jam Operasional:</strong> ${escapeHtml(profil.jamBuka || '09:00 – 21:00 WIB')} · <strong>Kontak:</strong> ${escapeHtml(profil.kontak || '-')}</div>
+        <div class="login-brand-row">
+          <img class="login-brand-logo" src="./assets/nasi-ayam.svg?v=20261201" alt="" />
+          <h1 class="login-brand-name">${escapeHtml(namaKedai)}</h1>
         </div>
       </div>
 
       <div class="login-card">
-        <div class="login-card-header">
-          <span class="badge badge-warning" style="margin-bottom:8px;">Mode Data Simulasi (Dummy)</span>
-          <h2>Masuk ke Sistem</h2>
-          <p>Pilih peran <strong>Karyawan</strong> atau <strong>Pemilik</strong> untuk melanjutkan.</p>
-        </div>
-
-        <div class="role-switcher" role="tablist" aria-label="Pilih Peran Login">
-          <button type="button" class="role-option ${role === 'karyawan' ? 'active' : ''}" data-login-role="karyawan" role="tab" aria-selected="${role === 'karyawan'}">
-            <div class="role-option-head">
-              <span>Karyawan</span>
-              ${svgIcon('users', 17)}
-            </div>
-            <span class="role-option-sub">Kasir, Antrean Dapur, Utang &amp; Stok harian</span>
-          </button>
-          <button type="button" class="role-option ${role === 'pemilik' ? 'active' : ''}" data-login-role="pemilik" role="tab" aria-selected="${role === 'pemilik'}">
-            <div class="role-option-head">
-              <span>Pemilik</span>
-              ${svgIcon('shield', 17)}
-            </div>
-            <span class="role-option-sub">Akses penuh Keuangan, Laporan &amp; Pengaturan</span>
-          </button>
-        </div>
-
-        <div class="login-perm-box">
-          <strong>Hak Akses ${escapeHtml(getRoleLabel(role))}:</strong>
-          <span>${escapeHtml(getRolePermissionSummary(role))}</span>
-        </div>
-
         <form id="form-login" class="form-grid" novalidate>
           ${state.loginError ? `<div class="form-error">${escapeHtml(state.loginError)}</div>` : ''}
 
           <div class="field">
-            <label for="login-akun-select">Pilih Akun ${escapeHtml(getRoleLabel(role))}</label>
-            <select id="login-akun-select" class="select">
-              ${accounts.map((a) => `
-                <option value="${a.id}" ${String(state.loginAkunId) === String(a.id) ? 'selected' : ''}>
-                  ${escapeHtml(a.nama)} — ${escapeHtml(a.jabatan)} (${escapeHtml(a.shift)})
-                </option>
-              `).join('')}
-              <option value="manual" ${isManual ? 'selected' : ''}>Isi Nama Petugas Manual (Simulasi)</option>
-            </select>
+            <label for="login-username">Username</label>
+            <input id="login-username" class="input" type="text" autocomplete="username"
+              placeholder="Masukkan username" required autofocus />
+          </div>
+          <div class="field">
+            <label for="login-password">Kata Sandi</label>
+            <input id="login-password" class="input" type="password" autocomplete="current-password"
+              placeholder="Masukkan kata sandi" required />
           </div>
 
-          ${isManual ? `
-            <div class="form-row-2">
-              <div class="field">
-                <label for="login-nama-manual">Nama Petugas (Dummy)</label>
-                <input id="login-nama-manual" class="input" value="${escapeHtml(state.loginNamaManual)}" placeholder="${role === 'pemilik' ? 'Contoh: Pemilik Demo' : 'Contoh: Staf Kasir Demo'}" />
-              </div>
-              <div class="field">
-                <label for="login-shift-manual">Shift / Bagian</label>
-                <input id="login-shift-manual" class="input" value="${escapeHtml(state.loginShiftManual)}" placeholder="Pagi / Sore" />
-              </div>
-            </div>
-          ` : ''}
-
-          ${hasPin ? `
-            <div class="field">
-              <label for="login-pin">PIN Akses ${escapeHtml(getRoleLabel(role))}</label>
-              <div class="pin-input-wrap">
-                <input id="login-pin" class="input" type="${state.loginShowPin ? 'text' : 'password'}"
-                  autocomplete="off" placeholder="Masukkan PIN akses lokal" required />
-                <button type="button" class="pin-toggle-btn" id="btn-toggle-login-pin" aria-label="Tampilkan atau sembunyikan PIN">
-                  ${svgIcon(state.loginShowPin ? 'eyeOff' : 'eye', 16)}
-                </button>
-              </div>
-            </div>
-          ` : `
-            <div class="banner banner-info" style="margin:0;padding:10px 12px;font-size:0.8rem;">
-              <span>${svgIcon('unlock', 14)} <strong>PIN belum diaktifkan</strong> untuk peran ${escapeHtml(getRoleLabel(role))}. Anda bisa langsung masuk, lalu mengatur PIN lokal di menu <strong>Pengaturan</strong>.</span>
-            </div>
-          `}
-
           <button type="submit" class="btn btn-primary btn-full" style="min-height:44px;font-size:0.95rem;">
-            <span>Masuk sebagai ${escapeHtml(getRoleLabel(role))}</span>
+            <span>Masuk</span>
           </button>
         </form>
-
-        <div class="login-divider">Akses Cepat Simulasi</div>
-
-        <div class="quick-login-row">
-          <button type="button" class="btn btn-outline btn-sm" data-quick-login="karyawan">
-            ${svgIcon('users', 14)}<span>Masuk Karyawan</span>
-          </button>
-          <button type="button" class="btn btn-outline btn-sm" data-quick-login="pemilik">
-            ${svgIcon('shield', 14)}<span>Masuk Pemilik</span>
-          </button>
-        </div>
-
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.78rem;color:var(--text-muted);">
-          <span>Data tersimpan lokal di browser.</span>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-login-reset-dummy">Reset Data Dummy</button>
-        </div>
       </div>
     </div>
   `;
@@ -3477,12 +3358,12 @@ function renderLoginScreen() {
 function showAkunModal(akunId = null) {
   const existing = akunId ? (Store.data.akun || []).find((a) => a.id === Number(akunId)) : null;
   const isEdit = Boolean(existing);
-  openModal(isEdit ? `Edit Akun — ${existing.nama}` : 'Tambah Akun Pengguna (Dummy)', `
+  openModal(isEdit ? `Edit Akun — ${existing.nama}` : 'Tambah Akun Pengguna', `
     <form id="form-akun-item" class="form-grid" data-akun-id="${existing ? existing.id : ''}" novalidate>
       <div class="form-error" data-form-error hidden></div>
       <div class="field">
-        <label for="ak-nama">Nama Tampilan (Dummy)</label>
-        <input id="ak-nama" class="input" required value="${escapeHtml(existing?.nama || '')}" placeholder="Contoh: Staf Kasir Sore (Demo)" />
+        <label for="ak-nama">Nama Tampilan</label>
+        <input id="ak-nama" class="input" required value="${escapeHtml(existing?.nama || '')}" placeholder="Contoh: Staf Kasir Sore" />
       </div>
       <div class="form-row-2">
         <div class="field">
@@ -3493,8 +3374,8 @@ function showAkunModal(akunId = null) {
           </select>
         </div>
         <div class="field">
-          <label for="ak-username">ID / Username</label>
-          <input id="ak-username" class="input" value="${escapeHtml(existing?.username || '')}" placeholder="contoh: kasir-sore" />
+          <label for="ak-username">Username</label>
+          <input id="ak-username" class="input" required value="${escapeHtml(existing?.username || '')}" placeholder="contoh: kasir-sore" />
         </div>
       </div>
       <div class="form-row-2">
@@ -3507,10 +3388,15 @@ function showAkunModal(akunId = null) {
           <input id="ak-shift" class="input" value="${escapeHtml(existing?.shift || 'Pagi (09:00–16:00)')}" placeholder="Pagi / Sore / Full Day" />
         </div>
       </div>
+      <div class="field">
+        <label for="ak-password">${isEdit ? 'Kata Sandi Baru (kosongkan jika tidak diubah)' : 'Kata Sandi'}</label>
+        <input id="ak-password" class="input" type="password" autocomplete="new-password"
+          ${isEdit ? '' : 'required'} placeholder="Minimal 4 karakter" />
+      </div>
       <label class="setting-toggle-row" style="cursor:pointer;">
         <div class="setting-toggle-info">
           <div class="setting-toggle-title">Status Akun Aktif</div>
-          <div class="setting-toggle-desc">Akun nonaktif tidak akan muncul di pilihan halaman login.</div>
+          <div class="setting-toggle-desc">Akun nonaktif tidak dapat masuk ke aplikasi.</div>
         </div>
         <span class="switch-control">
           <input type="checkbox" id="ak-aktif" ${existing ? (existing.aktif ? 'checked' : '') : 'checked'} />
@@ -3541,7 +3427,7 @@ function renderPengaturan() {
     ? [
         { key: 'profil', label: 'Profil Kedai & Struk' },
         { key: 'operasional', label: 'Operasional & Tampilan' },
-        { key: 'akses', label: 'Hak Akses, Akun & PIN' },
+        { key: 'akses', label: 'Hak Akses & Akun' },
         { key: 'cadangan', label: 'Data & Cadangan' },
         { key: 'akun_saya', label: 'Sesi Saya' },
       ]
@@ -3555,7 +3441,7 @@ function renderPengaturan() {
     ${!isPemilik ? `
       <div class="banner banner-info">
         <div>
-          <strong>Mode Karyawan:</strong> Anda dapat mengelola sesi login dan preferensi tampilan Anda. Pengaturan usaha, keuangan, hak akses, dan PIN dikelola oleh <strong>Pemilik</strong>.
+          <strong>Mode Karyawan:</strong> Anda dapat mengelola sesi login, kata sandi, dan preferensi tampilan Anda. Pengaturan usaha, keuangan, hak akses, dan akun dikelola oleh <strong>Pemilik</strong>.
         </div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-switch-to-login">Ganti ke Akun Pemilik</button>
       </div>
@@ -3604,6 +3490,35 @@ function renderPengaturan() {
 
       <section class="card">
         <div class="card-header">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('lock', 17)}</span>Ubah Kata Sandi</h2>
+            <small class="card-sub">Perbarui kata sandi akun yang sedang digunakan.</small>
+          </div>
+        </div>
+        <form id="form-ubah-password" class="form-grid" novalidate>
+          <div class="form-error" data-form-error hidden></div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="up-lama">Kata Sandi Lama</label>
+              <input id="up-lama" class="input" type="password" autocomplete="current-password" placeholder="Masukkan kata sandi saat ini" required />
+            </div>
+            <div class="field">
+              <label for="up-baru">Kata Sandi Baru</label>
+              <input id="up-baru" class="input" type="password" autocomplete="new-password" placeholder="Minimal 4 karakter" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="up-konfirmasi">Ulangi Kata Sandi Baru</label>
+            <input id="up-konfirmasi" class="input" type="password" autocomplete="new-password" placeholder="Ulangi kata sandi baru" required />
+          </div>
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Simpan Kata Sandi</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
           <h2 class="card-title"><span class="title-icon">${svgIcon('shield', 17)}</span>Ringkasan Hak Akses Sesi Ini</h2>
         </div>
         <div class="login-perm-box">
@@ -3618,9 +3533,12 @@ function renderPengaturan() {
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title"><span class="title-icon">${svgIcon('utensils', 17)}</span>Identitas &amp; Info Kedai</h2>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('edit', 17)}</span>Edit Halaman &amp; Identitas Kedai</h2>
               <small class="card-sub">Nama kedai dan info ini langsung tampil di sidebar, dashboard, struk, dan pesan supplier.</small>
             </div>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-edit-halaman">
+              ${svgIcon('edit', 14)}<span>Edit Halaman</span>
+            </button>
           </div>
           <form id="form-set-profil" class="form-grid" novalidate>
             <div class="form-error" data-form-error hidden></div>
@@ -3638,7 +3556,7 @@ function renderPengaturan() {
             </div>
             <div class="form-row-2">
               <div class="field">
-                <label for="set-kontak">Nomor Kontak (Dummy)</label>
+                <label for="set-kontak">Nomor Kontak</label>
                 <input id="set-kontak" class="input" value="${escapeHtml(profil.kontak)}" />
               </div>
               <div class="field">
@@ -3840,68 +3758,13 @@ function renderPengaturan() {
             </div>
           </form>
         </section>
-
-        <section class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title"><span class="title-icon">${svgIcon('lock', 17)}</span>Keamanan Login &amp; PIN Lokal</h2>
-              <small class="card-sub">PIN disimpan sebagai hash lokal di browser Anda, tidak ditulis dalam kode.</small>
-            </div>
-          </div>
-
-          <div class="setting-toggle-list" style="margin-bottom:14px;">
-            <label class="setting-toggle-row">
-              <div class="setting-toggle-info">
-                <div class="setting-toggle-title">Wajibkan Halaman Login Saat Buka Web</div>
-                <div class="setting-toggle-desc">Menampilkan halaman pilih peran Karyawan/Pemilik bila belum ada sesi aktif.</div>
-              </div>
-              <span class="switch-control"><input type="checkbox" id="kem-wajib-login" ${keamanan.wajibLogin ? 'checked' : ''} /></span>
-            </label>
-          </div>
-
-          <form id="form-pin-pemilik" class="form-grid" style="padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:12px;" novalidate>
-            <div class="form-error" data-form-error hidden></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong>PIN Peran Pemilik</strong>
-              <span class="badge ${Store.hasPin('pemilik') ? 'badge-success' : 'badge-muted'}">
-                ${Store.hasPin('pemilik') ? 'PIN Aktif' : 'Belum Diatur'}
-              </span>
-            </div>
-            <div class="form-row-2">
-              <input id="pin-pemilik-1" class="input" type="password" autocomplete="new-password" placeholder="PIN baru (4–12 karakter)" />
-              <input id="pin-pemilik-2" class="input" type="password" autocomplete="new-password" placeholder="Ulangi PIN" />
-            </div>
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              ${Store.hasPin('pemilik') ? `<button type="button" class="btn btn-outline btn-sm" data-disable-pin="pemilik">Nonaktifkan PIN</button>` : ''}
-              <button type="submit" class="btn btn-primary btn-sm">Simpan PIN Pemilik</button>
-            </div>
-          </form>
-
-          <form id="form-pin-karyawan" class="form-grid" style="padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);" novalidate>
-            <div class="form-error" data-form-error hidden></div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong>PIN Peran Karyawan</strong>
-              <span class="badge ${Store.hasPin('karyawan') ? 'badge-success' : 'badge-muted'}">
-                ${Store.hasPin('karyawan') ? 'PIN Aktif' : 'Belum Diatur'}
-              </span>
-            </div>
-            <div class="form-row-2">
-              <input id="pin-karyawan-1" class="input" type="password" autocomplete="new-password" placeholder="PIN baru (4–12 karakter)" />
-              <input id="pin-karyawan-2" class="input" type="password" autocomplete="new-password" placeholder="Ulangi PIN" />
-            </div>
-            <div style="display:flex;gap:8px;justify-content:flex-end;">
-              ${Store.hasPin('karyawan') ? `<button type="button" class="btn btn-outline btn-sm" data-disable-pin="karyawan">Nonaktifkan PIN</button>` : ''}
-              <button type="submit" class="btn btn-primary btn-sm">Simpan PIN Karyawan</button>
-            </div>
-          </form>
-        </section>
       </div>
 
       <section class="card" style="margin-top:16px;">
         <div class="card-header">
           <div>
-            <h2 class="card-title"><span class="title-icon">${svgIcon('users', 17)}</span>Daftar Akun Pengguna (Dummy)</h2>
-            <small class="card-sub">Akun yang muncul pada pilihan Halaman Login Karyawan dan Pemilik.</small>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('users', 17)}</span>Daftar Akun Pengguna</h2>
+            <small class="card-sub">Kelola akun Pemilik dan Karyawan yang dapat masuk ke aplikasi.</small>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-tambah-akun">
             ${svgIcon('plus', 14)}<span>Tambah Akun</span>
@@ -3959,14 +3822,14 @@ function renderPengaturan() {
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title"><span class="title-icon">${svgIcon('refresh', 17)}</span>Reset Data Simulasi</h2>
-              <small class="card-sub">Kembalikan seluruh data aplikasi ke kondisi dummy awal.</small>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('refresh', 17)}</span>Reset Data Awal</h2>
+              <small class="card-sub">Kembalikan seluruh data aplikasi ke kondisi awal.</small>
             </div>
           </div>
           <p style="margin:0 0 12px;color:var(--text-muted);font-size:0.86rem;">
-            Tindakan ini akan menghapus transaksi uji coba, perubahan stok, pengaturan, dan PIN yang tersimpan di penyimpanan lokal browser ini.
+            Tindakan ini akan menghapus transaksi, perubahan stok, pengaturan, dan kata sandi yang tersimpan di penyimpanan lokal browser ini.
           </p>
-          <button type="button" class="btn btn-danger" id="btn-pengaturan-reset-dummy">
+          <button type="button" class="btn btn-danger" id="btn-pengaturan-reset-data">
             ${svgIcon('refresh', 15)}<span>Reset Semua Data ke Kondisi Awal</span>
           </button>
         </section>
@@ -4054,7 +3917,7 @@ function submitKasirOrder(modeOverride = null) {
   }
 }
 
-function performLogout(message = 'Anda telah keluar. Silakan pilih akun Karyawan atau Pemilik.') {
+function performLogout(message = 'Anda telah keluar. Silakan masuk kembali.') {
   Store.clearSession();
   state.session = null;
   state.loginError = '';
@@ -4077,100 +3940,18 @@ function handleLoginSuccess(session) {
 function bindLoginEvents() {
   if (!elLoginScreen) return;
 
-  elLoginScreen.addEventListener('click', (e) => {
-    const roleBtn = e.target.closest('[data-login-role]');
-    if (roleBtn) {
-      state.loginRole = roleBtn.dataset.loginRole === 'pemilik' ? 'pemilik' : 'karyawan';
-      state.loginAkunId = '';
-      state.loginError = '';
-      renderLoginScreen();
-      return;
-    }
-
-    if (e.target.closest('#btn-toggle-login-pin')) {
-      const pinVal = document.getElementById('login-pin')?.value || '';
-      state.loginShowPin = !state.loginShowPin;
-      renderLoginScreen();
-      const restored = document.getElementById('login-pin');
-      if (restored) {
-        restored.value = pinVal;
-        restored.focus();
-      }
-      return;
-    }
-
-    const quickBtn = e.target.closest('[data-quick-login]');
-    if (quickBtn) {
-      const targetRole = quickBtn.dataset.quickLogin === 'pemilik' ? 'pemilik' : 'karyawan';
-      if (Store.hasPin(targetRole)) {
-        state.loginRole = targetRole;
-        state.loginAkunId = '';
-        state.loginError = `Peran ${getRoleLabel(targetRole)} memerlukan PIN akses.`;
-        renderLoginScreen();
-        document.getElementById('login-pin')?.focus();
-        return;
-      }
-      try {
-        const accounts = (Store.data?.akun || []).filter((a) => a.role === targetRole && a.aktif);
-        const session = Store.login({
-          role: targetRole,
-          akunId: accounts[0] ? accounts[0].id : 'manual',
-        });
-        handleLoginSuccess(session);
-      } catch (err) {
-        state.loginError = err.message;
-        renderLoginScreen();
-      }
-      return;
-    }
-
-    if (e.target.closest('#btn-login-reset-dummy')) {
-      if (confirm('Reset seluruh data simulasi ke kondisi dummy awal?')) {
-        Store.resetDummyData();
-        Store.clearSession();
-        state.loginError = '';
-        state.loginAkunId = '';
-        renderLoginScreen();
-        showToast('Data simulasi berhasil direset.', 'info');
-      }
-    }
-  });
-
-  elLoginScreen.addEventListener('change', (e) => {
-    const t = e.target;
-    if (t.id === 'login-akun-select') {
-      state.loginAkunId = t.value;
-      state.loginError = '';
-      renderLoginScreen();
-    }
-  });
-
-  elLoginScreen.addEventListener('input', (e) => {
-    const t = e.target;
-    if (t.id === 'login-nama-manual') state.loginNamaManual = t.value;
-    if (t.id === 'login-shift-manual') state.loginShiftManual = t.value;
-  });
-
   elLoginScreen.addEventListener('submit', (e) => {
     e.preventDefault();
     if (e.target.id !== 'form-login') return;
+    const username = document.getElementById('login-username')?.value || '';
+    const password = document.getElementById('login-password')?.value || '';
     try {
-      const akunSel = document.getElementById('login-akun-select')?.value || state.loginAkunId || 'manual';
-      const pinVal = document.getElementById('login-pin')?.value || '';
-      const namaManual = document.getElementById('login-nama-manual')?.value ?? state.loginNamaManual;
-      const shiftManual = document.getElementById('login-shift-manual')?.value ?? state.loginShiftManual;
-      const session = Store.login({
-        role: state.loginRole,
-        akunId: akunSel,
-        namaManual,
-        shiftManual,
-        pin: pinVal,
-      });
+      const session = Store.login({ username, password });
       handleLoginSuccess(session);
     } catch (err) {
       state.loginError = err.message;
       renderLoginScreen();
-      document.getElementById('login-pin')?.focus();
+      document.getElementById('login-username')?.focus();
     }
   });
 }
@@ -4216,22 +3997,21 @@ function bindGlobalEvents() {
     if (e.target === elModalOverlay) closeModal();
   });
 
-  // Reset dummy data & Logout
+  // Reset data awal & Logout
   document.getElementById('btn-logout')?.addEventListener('click', () => {
     performLogout();
   });
 
   document.getElementById('btn-reset-data')?.addEventListener('click', () => {
     if (state.session?.role !== 'pemilik') {
-      showToast('Hanya Pemilik yang dapat mereset data dummy.', 'warning');
+      showToast('Hanya Pemilik yang dapat mereset data.', 'warning');
       return;
     }
-    if (!confirm('Reset seluruh data simulasi (dummy) ke kondisi awal?')) return;
-    Store.resetDummyData();
+    if (!confirm('Reset seluruh data ke kondisi awal?')) return;
+    Store.resetDataAwal();
     state.cart = [];
     state.poItems = [];
-    showToast('Data simulasi (dummy) berhasil direset ke kondisi awal.', 'info');
-    render();
+    performLogout('Data berhasil direset. Silakan masuk kembali.');
   });
 
   // Event delegation on main content
@@ -4460,8 +4240,6 @@ function bindGlobalEvents() {
       return;
     }
     if (target.id === 'btn-switch-to-login') {
-      state.loginRole = 'pemilik';
-      state.loginAkunId = '';
       performLogout('Silakan masuk dengan akun Pemilik.');
       return;
     }
@@ -4475,12 +4253,10 @@ function bindGlobalEvents() {
       }
       return;
     }
-    if (target.dataset.disablePin) {
+    if (target.id === 'btn-edit-halaman') {
       if (state.session?.role !== 'pemilik') return;
-      const r = target.dataset.disablePin;
-      Store.setRolePin(r, { nonaktifkan: true });
-      showToast(`PIN akses untuk peran ${getRoleLabel(r)} dinonaktifkan.`, 'info');
-      render();
+      document.getElementById('set-nama-kedai')?.focus();
+      document.getElementById('set-nama-kedai')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     if (target.id === 'btn-tambah-akun') {
@@ -4520,14 +4296,13 @@ function bindGlobalEvents() {
       showToast('Backup JSON berhasil diunduh.', 'success');
       return;
     }
-    if (target.id === 'btn-pengaturan-reset-dummy') {
+    if (target.id === 'btn-pengaturan-reset-data') {
       if (state.session?.role !== 'pemilik') return;
-      if (confirm('Reset seluruh data aplikasi ke kondisi dummy awal?')) {
-        Store.resetDummyData();
+      if (confirm('Reset seluruh data aplikasi ke kondisi awal?')) {
+        Store.resetDataAwal();
         state.cart = [];
         state.poItems = [];
-        showToast('Seluruh data berhasil direset ke kondisi dummy awal.', 'info');
-        render();
+        performLogout('Data berhasil direset. Silakan masuk kembali.');
       }
       return;
     }
@@ -4701,16 +4476,6 @@ function bindGlobalEvents() {
         if (qtyInput && Number(qtyInput.value) === 0) qtyInput.value = 1;
         if (nilaiInput) nilaiInput.value = Math.round(qty * (bahan.hargaBeli || 0));
       }
-      return;
-    }
-    if (t.id === 'kem-wajib-login') {
-      if (state.session?.role !== 'pemilik') return;
-      Store.updatePengaturanSection('keamanan', { wajibLogin: t.checked });
-      showToast(
-        t.checked ? 'Halaman login diwajibkan saat membuka aplikasi.' : 'Login otomatis Pemilik diaktifkan.',
-        'info'
-      );
-      render();
       return;
     }
     if (t.id === 'input-import-backup') {
@@ -4938,17 +4703,17 @@ function bindGlobalEvents() {
       return;
     }
 
-    if (form.id === 'form-pin-pemilik' || form.id === 'form-pin-karyawan') {
-      if (state.session?.role !== 'pemilik') return;
+    if (form.id === 'form-ubah-password') {
       if (!beginSubmit(form)) return;
-      const targetRole = form.id === 'form-pin-pemilik' ? 'pemilik' : 'karyawan';
       try {
-        Store.setRolePin(targetRole, {
-          pinBaru: document.getElementById(`pin-${targetRole}-1`).value,
-          konfirmasiPin: document.getElementById(`pin-${targetRole}-2`).value,
+        Store.ubahPasswordAkun({
+          akunId: state.session?.akunId,
+          passwordLama: document.getElementById('up-lama').value,
+          passwordBaru: document.getElementById('up-baru').value,
+          konfirmasiPassword: document.getElementById('up-konfirmasi').value,
         });
         endSubmit(form);
-        showToast(`PIN akses ${getRoleLabel(targetRole)} berhasil disimpan di browser ini.`, 'success');
+        showToast('Kata sandi berhasil diperbarui.', 'success');
         render();
       } catch (err) {
         endSubmit(form);
@@ -5241,6 +5006,7 @@ function bindGlobalEvents() {
           jabatan: document.getElementById('ak-jabatan').value,
           shift: document.getElementById('ak-shift').value,
           aktif: document.getElementById('ak-aktif').checked,
+          password: document.getElementById('ak-password')?.value || '',
         });
         endSubmit(form);
         closeModal();
@@ -5256,13 +5022,23 @@ function bindGlobalEvents() {
 
 function startClock() {
   const elClock = document.getElementById('live-clock');
+  const elDate = document.getElementById('topbar-date-text');
   const tick = () => {
-    if (!elClock) return;
     const now = new Date();
-    elClock.textContent = now.toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    if (elClock) {
+      elClock.textContent = now.toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    if (elDate) {
+      elDate.textContent = now.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    }
   };
   tick();
   setInterval(tick, 15000);
@@ -5270,21 +5046,11 @@ function startClock() {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 Store.load();
-state.session = Store.getSession();
-if (!state.session && Store.data?.pengaturan?.keamanan?.wajibLogin === false) {
-  const defaultPemilik = (Store.data.akun || []).find((a) => a.role === 'pemilik' && a.aktif);
-  state.session = Store.login({
-    role: 'pemilik',
-    akunId: defaultPemilik ? defaultPemilik.id : 'manual',
-  });
-}
+Store.clearSession();
+state.session = null;
 bindLoginEvents();
 bindGlobalEvents();
 startClock();
-if (state.session) {
-  setView('dashboard');
-} else {
-  render();
-}
+render();
 fetchRealtimeWeather();
 setInterval(fetchRealtimeWeather, 15 * 60 * 1000);

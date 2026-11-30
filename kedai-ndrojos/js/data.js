@@ -1,6 +1,5 @@
 /**
  * KEDAI NDROJOS — Data & Seed Layer (Single Source of Truth)
- * Seluruh data bersifat tiruan (dummy) sesuai aturan INSTRUKSI.md.
  * Struktur menu & harga dipertahankan sesuai kesepakatan tim.
  */
 
@@ -8,36 +7,38 @@ export const STORAGE_KEY = 'kedaiNdrojosSimV1';
 export const SESSION_STORAGE_KEY = 'kedaiNdrojosSessionV1';
 
 /**
- * Akun dummy awal untuk simulasi login peran Pemilik & Karyawan.
- * Tidak menyimpan password/PIN atau kunci rahasia di dalam kode sumber.
+ * Akun awal Pemilik & Karyawan. Kata sandi disimpan sebagai hash lokal.
  */
 export const AKUN_SEED = [
   {
     id: 1,
-    nama: 'Pemilik Kedai (Demo)',
+    nama: 'Pemilik Kedai',
     username: 'pemilik',
     role: 'pemilik',
     jabatan: 'Pemilik Usaha',
     shift: 'Full Day',
     aktif: true,
+    passwordHash: '',
   },
   {
     id: 2,
-    nama: 'Karyawan Kasir (Demo)',
+    nama: 'Karyawan Kasir',
     username: 'kasir',
     role: 'karyawan',
     jabatan: 'Kasir & Pelayanan',
     shift: 'Pagi (09:00–16:00)',
     aktif: true,
+    passwordHash: '',
   },
   {
     id: 3,
-    nama: 'Karyawan Dapur (Demo)',
+    nama: 'Karyawan Dapur',
     username: 'dapur',
     role: 'karyawan',
     jabatan: 'Bagian Dapur',
     shift: 'Sore (14:00–21:00)',
     aktif: true,
+    passwordHash: '',
   },
 ];
 
@@ -47,7 +48,7 @@ export function createDefaultPengaturan() {
       namaKedai: 'Kedai Ndrojos',
       tagline: 'Sistem Operasional Terintegrasi',
       alamat: 'Tegal Gentan VI, Seyegan, Sleman, D.I. Yogyakarta',
-      kontak: '0800-0000-0000 (Dummy)',
+      kontak: '0812-xxxx-xxxx',
       jamBuka: '09:00 – 21:00 WIB',
     },
     struk: {
@@ -169,14 +170,14 @@ export const STOK_SEED = [
 ];
 
 /**
- * Seluruh data pemasok & pelanggan di bawah ini adalah DATA DUMMY (tiruan).
+ * Data pemasok & pelanggan yang dipakai aplikasi.
  */
 export const PEMASOK_SEED = [
   {
     id: 1,
-    nama: 'Pemasok Demo Sayur Sejahtera',
-    pic: 'Pak Budi (Dummy)',
-    kontak: '0800-0000-0101 (Dummy)',
+    nama: 'Pemasok Sayur Sejahtera',
+    pic: 'Pak Budi',
+    kontak: '0812-3400-0101',
     jamOperasional: '05:00 – 13:00 WIB',
     alamat: 'Area Pasar Pagi Contoh',
     layananAntar: true,
@@ -195,9 +196,9 @@ export const PEMASOK_SEED = [
   },
   {
     id: 2,
-    nama: 'Pemasok Demo Sembako Hemat',
-    pic: 'Ibu Sari (Dummy)',
-    kontak: '0800-0000-0202 (Dummy)',
+    nama: 'Pemasok Sembako Hemat',
+    pic: 'Ibu Sari',
+    kontak: '0812-3400-0202',
     jamOperasional: '07:00 – 17:00 WIB',
     alamat: 'Area Grosir Contoh',
     layananAntar: true,
@@ -219,9 +220,9 @@ export const PEMASOK_SEED = [
   },
   {
     id: 3,
-    nama: 'Pemasok Demo Unggas Segar',
-    pic: 'Mas Rian (Dummy)',
-    kontak: '0800-0000-0303 (Dummy)',
+    nama: 'Pemasok Unggas Segar',
+    pic: 'Mas Rian',
+    kontak: '0812-3400-0303',
     jamOperasional: '04:30 – 11:00 WIB',
     alamat: 'Area Sentra Ternak Contoh',
     layananAntar: true,
@@ -236,9 +237,9 @@ export const PEMASOK_SEED = [
   },
   {
     id: 4,
-    nama: 'Pemasok Demo Pasar Tradisional',
-    pic: 'Pak Slamet (Dummy)',
-    kontak: '0800-0000-0404 (Dummy)',
+    nama: 'Pemasok Pasar Tradisional',
+    pic: 'Pak Slamet',
+    kontak: '0812-3400-0404',
     jamOperasional: '04:00 – 12:00 WIB',
     alamat: 'Area Kios Contoh',
     layananAntar: false,
@@ -263,12 +264,12 @@ export function createInitialDatabase() {
   const hoursAgo = (h) => new Date(now.getTime() - h * 3600 * 1000).toISOString();
   const daysAgo = (d) => new Date(now.getTime() - d * 24 * 3600 * 1000).toISOString();
 
-  // Seed transaksi dummy terhubung dengan keuangan & utang
+  // Transaksi awal terhubung dengan keuangan & utang
   const trx1 = {
     id: 1,
     kode: 'TRX-001',
     tanggal: hoursAgo(3),
-    namaPelanggan: 'Pelanggan Demo A',
+    namaPelanggan: 'Pelanggan A',
     noHp: '0812-3400-0101',
     catatan: 'Sambal level sedang',
     items: [
@@ -288,7 +289,7 @@ export function createInitialDatabase() {
     id: 2,
     kode: 'TRX-002',
     tanggal: hoursAgo(1.5),
-    namaPelanggan: 'Pelanggan Demo B',
+    namaPelanggan: 'Pelanggan B',
     noHp: '0812-3400-0202',
     catatan: 'Tanpa timun, sambal pisah',
     items: [
@@ -308,7 +309,7 @@ export function createInitialDatabase() {
     id: 3,
     kode: 'TRX-003',
     tanggal: hoursAgo(0.3),
-    namaPelanggan: 'Pelanggan Demo C',
+    namaPelanggan: 'Pelanggan C',
     noHp: '0812-3400-0303',
     catatan: 'Ayam goreng kering, es teh manis',
     items: [
@@ -342,9 +343,9 @@ export function createInitialDatabase() {
     stok: JSON.parse(JSON.stringify(STOK_SEED)),
     pemasok: JSON.parse(JSON.stringify(PEMASOK_SEED)),
     pelanggan: [
-      { id: 1, nama: 'Pelanggan Demo A', noHp: '0812-3400-0101', catatan: 'Suka sambal sedang' },
-      { id: 2, nama: 'Pelanggan Demo B', noHp: '0812-3400-0202', catatan: 'Pelanggan tetap sekitar kedai' },
-      { id: 3, nama: 'Pelanggan Demo C', noHp: '0812-3400-0303', catatan: 'Sering pesan paket penyet' },
+      { id: 1, nama: 'Pelanggan A', noHp: '0812-3400-0101', catatan: 'Suka sambal sedang' },
+      { id: 2, nama: 'Pelanggan B', noHp: '0812-3400-0202', catatan: 'Pelanggan tetap sekitar kedai' },
+      { id: 3, nama: 'Pelanggan C', noHp: '0812-3400-0303', catatan: 'Sering pesan paket penyet' },
     ],
     transaksi: [trx3, trx2, trx1],
     utang: [
@@ -352,14 +353,14 @@ export function createInitialDatabase() {
         id: 101,
         trxId: 2,
         kodeTrx: 'TRX-002',
-        pelanggan: 'Pelanggan Demo B',
+        pelanggan: 'Pelanggan B',
         noHp: '0812-3400-0202',
         rincianBarang: 'Prekju Mozarrella + Nasi (1x), Nutrisari (Panas / Dingin) (1x)',
         jumlah: 36000,
         dibayar: 0,
         sisa: 36000,
         tanggal: hoursAgo(1.5),
-        catatan: 'Kasbon makan siang (data dummy)',
+        catatan: 'Kasbon makan siang',
         lunas: false,
         tanggalLunas: null,
         riwayatBayar: [],
@@ -371,14 +372,14 @@ export function createInitialDatabase() {
         kode: 'PO-001',
         tanggal: daysAgo(1),
         pemasokId: 2,
-        namaPemasok: 'Pemasok Demo Sembako Hemat',
+        namaPemasok: 'Pemasok Sembako Hemat',
         layananAntar: true,
         items: [
           { bahanId: 3, namaBahan: 'Minyak Goreng', qty: 5, satuan: 'liter', hargaSatuan: 16200, subtotal: 81000 },
           { bahanId: 19, namaBahan: 'Gula', qty: 3, satuan: 'kg', hargaSatuan: 14200, subtotal: 42600 },
         ],
         total: 123600,
-        catatan: 'Kulakan rutin mingguan (dummy)',
+        catatan: 'Kulakan rutin mingguan',
       },
     ],
     arusKas: [
@@ -387,7 +388,7 @@ export function createInitialDatabase() {
         tanggal: hoursAgo(3),
         tipe: 'pemasukan',
         kategori: 'Penjualan Kasir',
-        deskripsi: 'Penjualan TRX-001 (Pelanggan Demo A)',
+        deskripsi: 'Penjualan TRX-001 (Pelanggan A)',
         jumlah: 52000,
         refId: 'TRX-001',
       },
@@ -396,7 +397,7 @@ export function createInitialDatabase() {
         tanggal: daysAgo(1),
         tipe: 'pengeluaran',
         kategori: 'Pembelian Bahan Baku',
-        deskripsi: 'Kulakan PO-001 — Pemasok Demo Sembako Hemat',
+        deskripsi: 'Kulakan PO-001 — Pemasok Sembako Hemat',
         jumlah: 123600,
         refId: 'PO-001',
       },
@@ -405,7 +406,7 @@ export function createInitialDatabase() {
         tanggal: hoursAgo(5),
         tipe: 'pengeluaran',
         kategori: 'Biaya Operasional',
-        deskripsi: 'Gas LPG & kebersihan dapur (dummy)',
+        deskripsi: 'Gas LPG & kebersihan dapur',
         jumlah: 24000,
         refId: 'OPS-001',
       },
@@ -415,7 +416,7 @@ export function createInitialDatabase() {
         id: 401,
         tanggal: daysAgo(1),
         bahanId: 4,
-        namaItem: 'Sayuran layu (dummy)',
+        namaItem: 'Sayuran layu',
         qty: 0.5,
         satuan: 'kg',
         nilai: 4000,
@@ -432,7 +433,7 @@ export function createInitialDatabase() {
         perubahan: 5,
         stokSebelum: 3,
         stokSesudah: 8,
-        keterangan: 'Pembelian PO-001 dari Pemasok Demo Sembako Hemat',
+        keterangan: 'Pembelian PO-001 dari Pemasok Sembako Hemat',
       },
       {
         id: 502,

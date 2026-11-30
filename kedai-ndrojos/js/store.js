@@ -5,11 +5,13 @@ import {
   AKUN_SEED,
   createDefaultPengaturan,
   createInitialDatabase,
-} from './data.js';
+} from './data.js?v=20261201';
+
+const PASSWORD_AWAL = '123456';
 
 export const roundQty = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-/** Hash lokal sederhana untuk PIN yang diatur pengguna di browser (bukan rahasia di kode). */
+/** Hash lokal sederhana untuk kata sandi & PIN yang diatur pengguna di browser. */
 export function hashPinLocal(pin) {
   const clean = String(pin ?? '').trim();
   if (!clean) return '';
@@ -24,6 +26,30 @@ export function hashPinLocal(pin) {
     h2 = Math.imul(h2, 0x85ebca6b);
   }
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/** Kata sandi akun memakai hash lokal yang sama dengan PIN. */
+export function hashPasswordLocal(password) {
+  return hashPinLocal(password);
+}
+
+/** Bersihkan label lama yang tidak relevan dari data yang tersimpan di browser. */
+function bersihkanTeksAplikasi(value) {
+  if (typeof value === 'string') {
+    return value
+      .replace(/0800-0000-\d{4}/g, '0812-xxxx-xxxx')
+      .replace(/\s*\((?:dummy|demo|simulasi)\)\s*/gi, ' ')
+      .replace(/\b(?:dummy|demo|simulasi)\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+  if (Array.isArray(value)) return value.map(bersihkanTeksAplikasi);
+  if (value && typeof value === 'object') {
+    Object.keys(value).forEach((key) => {
+      value[key] = bersihkanTeksAplikasi(value[key]);
+    });
+  }
+  return value;
 }
 
 /** Status stok tunggal agar badge & notifikasi selalu konsisten. */
@@ -153,7 +179,7 @@ class KedaiStore {
     // Normalisasi struktur baru untuk data lama di localStorage
     this.data.meta = this.data.meta || {};
     if (typeof this.data.meta.saldoAwalKas !== 'number') {
-      // Modal awal dummy agar saldo kas tidak negatif saat pertama kali dipakai.
+      // Modal awal agar saldo kas tidak negatif saat pertama kali dipakai.
       this.data.meta.saldoAwalKas = 500000;
     }
 
@@ -181,7 +207,10 @@ class KedaiStore {
     this.data.meta.saldoAwalKas = this.data.pengaturan.operasional.saldoAwalKas;
 
     if (!Array.isArray(this.data.akun) || this.data.akun.length === 0) {
-      this.data.akun = JSON.parse(JSON.stringify(AKUN_SEED));
+      this.data.akun = JSON.parse(JSON.stringify(AKUN_SEED)).map((a) => ({
+        ...a,
+        passwordHash: hashPasswordLocal(PASSWORD_AWAL),
+      }));
     } else {
       this.data.akun = this.data.akun.map((a, idx) => ({
         id: Number(a.id) || idx + 1,
@@ -191,6 +220,7 @@ class KedaiStore {
         jabatan: (a.jabatan || (a.role === 'pemilik' ? 'Pemilik Usaha' : 'Staf Operasional')).trim(),
         shift: (a.shift || 'Reguler').trim(),
         aktif: typeof a.aktif === 'boolean' ? a.aktif : true,
+        passwordHash: a.passwordHash || hashPasswordLocal(PASSWORD_AWAL),
       }));
     }
     this.data.menu = (this.data.menu || []).map((m) => ({
@@ -249,8 +279,8 @@ class KedaiStore {
       const seed = PEMASOK_SEED.find((x) => x.id === p.id);
       return {
         ...p,
-        pic: p.pic || seed?.pic || 'Kontak Utama (Dummy)',
-        kontak: p.kontak || seed?.kontak || '0800-0000-0000 (Dummy)',
+        pic: p.pic || seed?.pic || 'Kontak Utama',
+        kontak: p.kontak || seed?.kontak || '0812-xxxx-xxxx',
         jamOperasional: p.jamOperasional || seed?.jamOperasional || '06:00 – 16:00 WIB',
         alamat: p.alamat || seed?.alamat || '-',
         syaratAntar: p.syaratAntar || seed?.syaratAntar || '-',
@@ -265,6 +295,8 @@ class KedaiStore {
       tipe: a.tipe === 'pemasukan' ? 'pemasukan' : 'pengeluaran',
       jumlah: Math.max(0, Math.round(Number(a.jumlah) || 0)),
     }));
+
+    bersihkanTeksAplikasi(this.data);
 
     this._persisted = JSON.stringify(this.data);
     return this.data;
@@ -292,8 +324,12 @@ class KedaiStore {
     if (emit) this._emit();
   }
 
-  resetDummyData() {
+  resetDataAwal() {
     this.data = createInitialDatabase();
+    this.data.akun = (this.data.akun || []).map((a) => ({
+      ...a,
+      passwordHash: hashPasswordLocal(PASSWORD_AWAL),
+    }));
     this.save();
     return this.data;
   }
@@ -1369,8 +1405,8 @@ class KedaiStore {
       const existing = this.data.pemasok.find((p) => p.id === Number(payload.id));
       if (!existing) throw new Error('Pemasok tidak ditemukan.');
       existing.nama = nama;
-      existing.pic = (payload.pic || '').trim() || existing.pic || 'Kontak Utama (Dummy)';
-      existing.kontak = (payload.kontak || '').trim() || '0800-0000-0000 (Dummy)';
+      existing.pic = (payload.pic || '').trim() || existing.pic || 'Kontak Utama';
+      existing.kontak = (payload.kontak || '').trim() || '0812-xxxx-xxxx';
       existing.jamOperasional = (payload.jamOperasional || '').trim() || existing.jamOperasional || '06:00 – 16:00 WIB';
       existing.alamat = (payload.alamat || '').trim() || '-';
       existing.layananAntar = Boolean(payload.layananAntar);
@@ -1386,8 +1422,8 @@ class KedaiStore {
     const baru = {
       id: nextId(this.data.pemasok),
       nama,
-      pic: (payload.pic || '').trim() || 'Kontak Utama (Dummy)',
-      kontak: (payload.kontak || '').trim() || '0800-0000-0000 (Dummy)',
+      pic: (payload.pic || '').trim() || 'Kontak Utama',
+      kontak: (payload.kontak || '').trim() || '0812-xxxx-xxxx',
       jamOperasional: (payload.jamOperasional || '').trim() || '06:00 – 16:00 WIB',
       alamat: (payload.alamat || '').trim() || '-',
       layananAntar: Boolean(payload.layananAntar),
@@ -1831,52 +1867,50 @@ class KedaiStore {
     return role === 'pemilik' ? Boolean(kem.pinPemilikHash) : Boolean(kem.pinKaryawanHash);
   }
 
-  login({ role = 'karyawan', akunId = '', namaManual = '', shiftManual = '', pin = '' }) {
-    const cleanRole = role === 'pemilik' ? 'pemilik' : 'karyawan';
-    if (this.hasPin(cleanRole)) {
-      const expected =
-        cleanRole === 'pemilik'
-          ? this.data.pengaturan.keamanan.pinPemilikHash
-          : this.data.pengaturan.keamanan.pinKaryawanHash;
-      if (!String(pin || '').trim()) {
-        throw new Error(`Masukkan PIN akses untuk peran ${cleanRole === 'pemilik' ? 'Pemilik' : 'Karyawan'}.`);
-      }
-      if (hashPinLocal(pin) !== expected) {
-        throw new Error('PIN akses tidak sesuai. Silakan periksa kembali.');
-      }
+  login({ username = '', password = '' }) {
+    const userBersih = String(username || '').trim().toLowerCase();
+    if (!userBersih || !String(password || '').trim()) {
+      throw new Error('Username dan kata sandi wajib diisi.');
     }
 
-    let chosen = null;
-    if (akunId && String(akunId) !== 'manual') {
-      chosen = (this.data.akun || []).find(
-        (a) => a.id === Number(akunId) && a.role === cleanRole && a.aktif
-      );
-      if (!chosen) {
-        throw new Error('Akun yang dipilih tidak aktif atau tidak ditemukan.');
-      }
+    const akun = (this.data.akun || []).find(
+      (a) => a.aktif && String(a.username || '').toLowerCase() === userBersih
+    );
+    if (!akun || hashPasswordLocal(password) !== akun.passwordHash) {
+      throw new Error('Username atau kata sandi tidak sesuai.');
     }
-
-    const nama = chosen
-      ? chosen.nama
-      : (namaManual || '').trim() ||
-        (cleanRole === 'pemilik' ? 'Pemilik Kedai (Demo)' : 'Karyawan Operasional (Demo)');
-    const jabatan = chosen
-      ? chosen.jabatan
-      : cleanRole === 'pemilik'
-        ? 'Pemilik Usaha'
-        : 'Kasir & Operasional';
-    const shift = chosen ? chosen.shift : (shiftManual || '').trim() || 'Reguler';
 
     const session = {
-      akunId: chosen ? chosen.id : 0,
-      username: chosen ? chosen.username : cleanRole,
-      nama,
-      role: cleanRole,
-      jabatan,
-      shift,
+      akunId: akun.id,
+      username: akun.username,
+      nama: akun.nama,
+      role: akun.role === 'pemilik' ? 'pemilik' : 'karyawan',
+      jabatan: akun.jabatan,
+      shift: akun.shift,
       loginAt: new Date().toISOString(),
     };
     return this.saveSession(session);
+  }
+
+  ubahPasswordAkun({ akunId, passwordLama, passwordBaru, konfirmasiPassword }) {
+    const akun = (this.data.akun || []).find((a) => a.id === Number(akunId));
+    if (!akun) throw new Error('Akun tidak ditemukan.');
+    if (hashPasswordLocal(passwordLama) !== akun.passwordHash) {
+      throw new Error('Kata sandi lama tidak sesuai.');
+    }
+    return this.simpanPasswordAkun(akun, passwordBaru, konfirmasiPassword);
+  }
+
+  simpanPasswordAkun(akun, passwordBaru, konfirmasiPassword) {
+    const p1 = String(passwordBaru || '');
+    const p2 = String(konfirmasiPassword || '');
+    if (p1.trim().length < 4 || p1.trim().length > 32) {
+      throw new Error('Kata sandi harus terdiri dari 4 sampai 32 karakter.');
+    }
+    if (p1 !== p2) throw new Error('Konfirmasi kata sandi tidak cocok.');
+    akun.passwordHash = hashPasswordLocal(p1);
+    this.save();
+    return akun;
   }
 
   canAccessView(role, viewName) {
@@ -2028,7 +2062,7 @@ class KedaiStore {
     return { role: cleanRole, aktif: true };
   }
 
-  simpanAkun({ id = null, nama, username = '', role = 'karyawan', jabatan = '', shift = '', aktif = true }) {
+  simpanAkun({ id = null, nama, username = '', role = 'karyawan', jabatan = '', shift = '', aktif = true, password = '' }) {
     const namaBersih = String(nama || '').trim();
     if (!namaBersih) throw new Error('Nama akun wajib diisi.');
 
@@ -2061,10 +2095,16 @@ class KedaiStore {
       target.jabatan = jabBersih;
       target.shift = shiftBersih;
       target.aktif = statusAktif;
+      if (String(password || '').trim()) {
+        this.simpanPasswordAkun(target, password, password);
+      }
       this.save();
       return target;
     }
 
+    if (!String(password || '').trim()) {
+      throw new Error('Kata sandi wajib diisi untuk akun baru.');
+    }
     const created = {
       id: nextId(this.data.akun),
       nama: namaBersih,
@@ -2073,7 +2113,9 @@ class KedaiStore {
       jabatan: jabBersih,
       shift: shiftBersih,
       aktif: statusAktif,
+      passwordHash: '',
     };
+    this.simpanPasswordAkun(created, password, password);
     this.data.akun.push(created);
     this.save();
     return created;
