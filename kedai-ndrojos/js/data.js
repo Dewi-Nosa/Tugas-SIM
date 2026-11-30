@@ -5,6 +5,80 @@
  */
 
 export const STORAGE_KEY = 'kedaiNdrojosSimV1';
+export const SESSION_STORAGE_KEY = 'kedaiNdrojosSessionV1';
+
+/**
+ * Akun dummy awal untuk simulasi login peran Pemilik & Karyawan.
+ * Tidak menyimpan password/PIN atau kunci rahasia di dalam kode sumber.
+ */
+export const AKUN_SEED = [
+  {
+    id: 1,
+    nama: 'Pemilik Kedai (Demo)',
+    username: 'pemilik',
+    role: 'pemilik',
+    jabatan: 'Pemilik Usaha',
+    shift: 'Full Day',
+    aktif: true,
+  },
+  {
+    id: 2,
+    nama: 'Karyawan Kasir (Demo)',
+    username: 'kasir',
+    role: 'karyawan',
+    jabatan: 'Kasir & Pelayanan',
+    shift: 'Pagi (09:00–16:00)',
+    aktif: true,
+  },
+  {
+    id: 3,
+    nama: 'Karyawan Dapur (Demo)',
+    username: 'dapur',
+    role: 'karyawan',
+    jabatan: 'Bagian Dapur',
+    shift: 'Sore (14:00–21:00)',
+    aktif: true,
+  },
+];
+
+export function createDefaultPengaturan() {
+  return {
+    profil: {
+      namaKedai: 'Kedai Ndrojos',
+      tagline: 'Sistem Operasional Terintegrasi',
+      alamat: 'Tegal Gentan VI, Seyegan, Sleman, D.I. Yogyakarta',
+      kontak: '0800-0000-0000 (Dummy)',
+      jamBuka: '09:00 – 21:00 WIB',
+    },
+    struk: {
+      headerCatatan: 'Struk Transaksi Operasional',
+      footerCatatan: 'Terima kasih telah berkunjung ke Kedai Ndrojos!',
+      tampilkanKasir: true,
+      tampilkanPelanggan: true,
+      autoBukaStruk: true,
+    },
+    operasional: {
+      saldoAwalKas: 500000,
+      batasMinDefault: 3,
+      peringatanStokToast: true,
+      tampilkanTipsCuaca: true,
+      modeTampilan: 'nyaman', // 'nyaman' | 'padat'
+    },
+    aksesKaryawan: {
+      izinkanScm: true,
+      izinkanKeuangan: false,
+      izinkanLaporan: false,
+      izinkanEditMenu: false,
+      izinkanHapusStok: false,
+      izinkanLihatLabaDashboard: false,
+    },
+    keamanan: {
+      wajibLogin: true,
+      pinPemilikHash: '',
+      pinKaryawanHash: '',
+    },
+  };
+}
 
 export const MENU_SEED = [
   // 1. Ayam Geprek (Dengan Nasi)
@@ -253,10 +327,12 @@ export function createInitialDatabase() {
   return {
     meta: {
       namaKedai: 'Kedai Ndrojos',
-      versi: '2.1.0',
+      versi: '2.2.0',
       lastStrukNo: 3,
       saldoAwalKas: 500000,
     },
+    pengaturan: createDefaultPengaturan(),
+    akun: JSON.parse(JSON.stringify(AKUN_SEED)),
     menu: MENU_SEED.map((m) => ({
       ...m,
       jenis: m.kategori === 'Minuman' ? 'Minuman' : 'Makanan',

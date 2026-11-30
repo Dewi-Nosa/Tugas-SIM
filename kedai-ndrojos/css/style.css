@@ -42,7 +42,7 @@ body {
   font-family: var(--font);
   font-size: 14.5px;
   line-height: 1.55;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -1754,8 +1754,9 @@ tbody tr:hover td {
     grid-template-columns: minmax(0, 1fr);
   }
   .mobile-bottom-nav {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
     position: fixed;
     left: 0;
     right: 0;
@@ -1766,6 +1767,8 @@ tbody tr:hover td {
     padding: 4px 0;
   }
   .mbn-item {
+    flex: 1;
+    min-width: 0;
     border: 0;
     background: transparent;
     display: flex;
@@ -1873,6 +1876,7 @@ tbody tr:hover td {
 }
 
 @media print {
+  .login-screen,
   .sidebar,
   .topbar,
   .mobile-bottom-nav,
@@ -1886,5 +1890,520 @@ tbody tr:hover td {
   .card {
     box-shadow: none;
     break-inside: avoid;
+  }
+}
+
+/* ── Halaman Login (Karyawan & Pemilik) ───────────────────────────────────── */
+.login-screen {
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 12% 15%, rgba(220, 38, 38, 0.14), transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(153, 27, 27, 0.12), transparent 45%),
+    var(--bg);
+}
+
+.login-shell {
+  width: 100%;
+  max-width: 980px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.12fr);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.login-showcase {
+  min-width: 0;
+  background: linear-gradient(155deg, #5c0c0c 0%, #3b0707 52%, #240404 100%);
+  color: #fff5f5;
+  padding: 34px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.login-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.login-brand-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  box-shadow: 0 10px 22px rgba(220, 38, 38, 0.45);
+  flex-shrink: 0;
+}
+
+.login-brand-name {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.login-brand-tag {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  color: #f5d0d0;
+}
+
+.login-showcase-headline {
+  margin: 0 0 10px;
+  font-size: 1.48rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.login-showcase-desc {
+  margin: 0;
+  color: #f8d8d8;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.login-feature-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.login-feature-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.login-showcase-foot {
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  padding-top: 14px;
+  font-size: 0.8rem;
+  color: #f3c4c4;
+  display: grid;
+  gap: 4px;
+}
+
+.login-card {
+  min-width: 0;
+  padding: 32px 30px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+}
+
+.login-card .form-grid,
+.login-card .field,
+.login-card .select,
+.login-card .input {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+.login-card-header h2 {
+  margin: 0;
+  font-size: 1.34rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.login-card-header p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.role-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.role-option {
+  border: 1.5px solid var(--border);
+  background: var(--surface-muted);
+  border-radius: 12px;
+  padding: 12px 13px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.role-option:hover {
+  border-color: var(--border-strong);
+  background: #fff;
+}
+
+.role-option.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 3px var(--primary-ring);
+}
+
+.role-option-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 0.94rem;
+  color: var(--text);
+}
+
+.role-option.active .role-option-head {
+  color: var(--primary);
+}
+
+.role-option-sub {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.login-perm-box {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  display: grid;
+  gap: 4px;
+}
+
+.login-perm-box strong {
+  color: var(--text);
+}
+
+.pin-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pin-input-wrap .input {
+  padding-right: 46px;
+}
+
+.pin-toggle-btn {
+  position: absolute;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 6px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}
+
+.pin-toggle-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.quick-login-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-login-row .btn {
+  flex: 1 1 150px;
+}
+
+/* ── Active User Badges & Sidebar User Card ───────────────────────────────── */
+.sidebar-user-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ef4444, #991b1b);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.82rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.user-avatar.karyawan {
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+}
+
+.sidebar-user-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-user-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-user-role {
+  font-size: 0.72rem;
+  color: #f3c4c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-user-chip {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.topbar-user-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
+}
+
+.role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.role-pill.pemilik {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid #fecaca;
+}
+
+.role-pill.karyawan {
+  background: var(--info-soft);
+  color: var(--info);
+  border: 1px solid #bfdbfe;
+}
+
+/* ── Fitur Pengaturan ─────────────────────────────────────────────────────── */
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.setting-toggle-list {
+  display: grid;
+  gap: 10px;
+}
+
+.setting-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.setting-toggle-info {
+  min-width: 0;
+}
+
+.setting-toggle-title {
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+.setting-toggle-desc {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.switch-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.switch-control input {
+  width: 42px;
+  height: 24px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: #d1d5db;
+  border-radius: 999px;
+  position: relative;
+  transition: background 0.16s ease;
+  cursor: pointer;
+  margin: 0;
+}
+
+.switch-control input::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.16s ease;
+}
+
+.switch-control input:checked {
+  background: var(--primary);
+}
+
+.switch-control input:checked::after {
+  transform: translateX(18px);
+}
+
+.account-list {
+  display: grid;
+  gap: 10px;
+}
+
+.account-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.account-card.inactive {
+  opacity: 0.68;
+  background: var(--surface-muted);
+}
+
+.account-card-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.account-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.profile-summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid #fecaca;
+  background: linear-gradient(135deg, #fef2f2 0%, #ffffff 70%);
+  margin-bottom: 16px;
+}
+
+/* Kepadatan Padat */
+body[data-density="padat"] .content {
+  padding: 16px 18px;
+}
+
+body[data-density="padat"] .card {
+  padding: 14px;
+}
+
+body[data-density="padat"] .kpi-card {
+  padding: 12px 14px;
+}
+
+@media (max-width: 860px) {
+  .login-screen {
+    padding: 16px 12px;
+  }
+  .login-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .login-showcase {
+    padding: 22px 18px;
+  }
+  .login-card {
+    padding: 22px 18px;
+  }
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #topbar-user-label {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .login-feature-list,
+  .role-switcher {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

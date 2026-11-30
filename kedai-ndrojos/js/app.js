@@ -33,10 +33,22 @@ const VIEW_META = {
     title: 'Laporan Terintegrasi',
     subtitle: 'Laporan penjualan, persediaan, arus kas, utang pelanggan, dan laba/rugi usaha',
   },
+  pengaturan: {
+    title: 'Pengaturan Sistem & Akun',
+    subtitle: 'Kelola profil kedai, struk, hak akses karyawan, keamanan PIN, dan cadangan data',
+  },
 };
 
 const state = {
   view: 'dashboard',
+  session: null,
+  loginRole: 'karyawan', // 'karyawan' | 'pemilik'
+  loginAkunId: '',
+  loginNamaManual: '',
+  loginShiftManual: 'Pagi (09:00–16:00)',
+  loginShowPin: false,
+  loginError: '',
+  pengaturanTab: 'profil', // 'profil' | 'operasional' | 'akses' | 'cadangan' | 'akun_saya'
   kasirKategori: 'Semua', // 'Semua' | 'Makanan' | 'Minuman'
   kasirCari: '',
   cart: [],
@@ -107,11 +119,24 @@ function svgIcon(name, size = 16) {
     copy: `<svg ${s}><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`,
     star: `<svg ${s}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
     mapPin: `<svg ${s}><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`,
+    settings: `<svg ${s}><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    shield: `<svg ${s}><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>`,
+    user: `<svg ${s}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+    users: `<svg ${s}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+    lock: `<svg ${s}><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+    unlock: `<svg ${s}><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
+    eye: `<svg ${s}><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    eyeOff: `<svg ${s}><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>`,
+    logout: `<svg ${s}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>`,
+    upload: `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>`,
   };
   return icons[name] || icons.box;
 }
 
 // ── DOM References ────────────────────────────────────────────────────────────
+const elLoginScreen = document.getElementById('login-screen');
+const elAppShell = document.getElementById('app-shell');
+const elMobileBottomNav = document.querySelector('.mobile-bottom-nav');
 const elContent = document.getElementById('app-content');
 const elPageTitle = document.getElementById('page-title');
 const elPageSubtitle = document.getElementById('page-subtitle');
@@ -212,12 +237,106 @@ function toggleSidebar(open) {
   elBackdrop.classList.toggle('hidden', !open);
 }
 
+function getInitials(nama) {
+  const parts = String(nama || 'KN').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'KN';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function getRoleLabel(role) {
+  return role === 'pemilik' ? 'Pemilik' : 'Karyawan';
+}
+
+function getActivePermissions() {
+  const role = state.session?.role || 'karyawan';
+  return Store.getPermissionsForRole(role);
+}
+
+function applyStoreThemeAndBranding() {
+  const profil = Store.data?.pengaturan?.profil || {};
+  const ops = Store.data?.pengaturan?.operasional || {};
+  const namaKedai = profil.namaKedai || 'Kedai Ndrojos';
+  const tagline = profil.tagline || 'Sistem Operasional Terintegrasi';
+  document.title = `${namaKedai} — ${tagline}`;
+  const brandTitle = document.getElementById('sidebar-brand-title');
+  if (brandTitle) brandTitle.textContent = namaKedai;
+  document.body.dataset.density = ops.modeTampilan === 'padat' ? 'padat' : 'nyaman';
+}
+
+function updateShellSessionUI() {
+  const session = state.session;
+  const isLoggedIn = Boolean(session);
+
+  elLoginScreen?.classList.toggle('hidden', isLoggedIn);
+  elAppShell?.classList.toggle('hidden', !isLoggedIn);
+  elMobileBottomNav?.classList.toggle('hidden', !isLoggedIn);
+
+  if (!isLoggedIn) {
+    renderLoginScreen();
+    return;
+  }
+
+  const role = session.role === 'pemilik' ? 'pemilik' : 'karyawan';
+  const roleLabel = getRoleLabel(role);
+
+  const sidebarUser = document.getElementById('sidebar-user-card');
+  if (sidebarUser) {
+    sidebarUser.innerHTML = `
+      <div class="user-avatar ${role}">${escapeHtml(getInitials(session.nama))}</div>
+      <div class="sidebar-user-meta">
+        <div class="sidebar-user-name">${escapeHtml(session.nama)}</div>
+        <div class="sidebar-user-role">${escapeHtml(roleLabel)} · ${escapeHtml(session.shift || 'Reguler')}</div>
+      </div>
+    `;
+  }
+
+  const topbarUserLbl = document.getElementById('topbar-user-label');
+  const topbarRoleBadge = document.getElementById('topbar-role-badge');
+  if (topbarUserLbl) topbarUserLbl.textContent = session.nama;
+  if (topbarRoleBadge) {
+    topbarRoleBadge.textContent = roleLabel;
+    topbarRoleBadge.className = `role-pill ${role}`;
+  }
+
+  // Filter menu navigasi berdasarkan hak akses peran (Pemilik vs Karyawan)
+  document.querySelectorAll('.nav-item[data-view], .mbn-item[data-view]').forEach((btn) => {
+    const allowed = Store.canAccessView(role, btn.dataset.view);
+    btn.classList.toggle('hidden', !allowed);
+  });
+
+  const topSupplierBtn = document.getElementById('topbar-supplier-btn');
+  if (topSupplierBtn) {
+    topSupplierBtn.classList.toggle('hidden', !Store.canAccessView(role, 'scm'));
+  }
+
+  const resetBtn = document.getElementById('btn-reset-data');
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', role !== 'pemilik');
+  }
+
+  if (!Store.canAccessView(role, state.view)) {
+    state.view = 'dashboard';
+  }
+}
+
 function setView(viewName) {
   if (!VIEW_META[viewName]) return;
+  const role = state.session?.role || 'karyawan';
+  if (state.session && !Store.canAccessView(role, viewName)) {
+    showToast('Menu ini hanya dapat diakses oleh Pemilik (atau ubah izin di Pengaturan).', 'warning');
+    return;
+  }
+  if (viewName === 'pengaturan' && role !== 'pemilik' && ['profil', 'akses', 'cadangan'].includes(state.pengaturanTab)) {
+    state.pengaturanTab = 'akun_saya';
+  }
   state.view = viewName;
   state.notifOpen = false;
   elPageTitle.textContent = VIEW_META[viewName].title;
-  elPageSubtitle.textContent = VIEW_META[viewName].subtitle;
+  elPageSubtitle.textContent =
+    viewName === 'dashboard'
+      ? `Ringkasan operasional, penjualan, stok, dan keuangan ${Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos'}`
+      : VIEW_META[viewName].subtitle;
 
   document.querySelectorAll('.nav-item, .mbn-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === viewName);
@@ -712,8 +831,9 @@ function showHubungiSupplierModal(pemasokId) {
         };
       });
 
+  const namaKedai = Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos';
   const pesanLines = [
-    `Halo ${p.pic || p.nama}, kami dari Kedai Ndrojos (Demo) ingin memesan bahan berikut:`,
+    `Halo ${p.pic || p.nama}, kami dari ${namaKedai} (Demo) ingin memesan bahan berikut:`,
     ...itemsToOrder.map((it) => `- ${it.namaBahan}: ${it.qty} ${it.satuan} (${formatRp(it.hargaSatuan)}/${it.satuan})`),
     p.layananAntar ? `Mohon info pengiriman (${p.estimasiKirim}). Terima kasih.` : 'Akan kami ambil di tempat. Terima kasih.',
   ].join('\n');
@@ -809,16 +929,22 @@ function showSupplierSuggestionModal(bahanId) {
 function showStrukModal(trxId) {
   const trx = Store.data.transaksi.find((t) => t.id === Number(trxId));
   if (!trx) return;
+  const profil = Store.data?.pengaturan?.profil || {};
+  const strukCfg = Store.data?.pengaturan?.struk || {};
+  const namaKedai = (profil.namaKedai || 'Kedai Ndrojos').toUpperCase();
   const bayarBadge = getLabelStatusBayar(trx.statusBayar);
   const metodeLabel = getLabelMetodeBayar(trx.metodeBayar);
   const html = `
     <div class="receipt-box">
-      <div style="text-align:center;font-weight:800;font-size:1rem;">KEDAI NDROJOS</div>
-      <div style="text-align:center;font-size:0.78rem;color:var(--text-muted);">Struk Transaksi Operasional</div>
+      <div style="text-align:center;font-weight:800;font-size:1rem;">${escapeHtml(namaKedai)}</div>
+      <div style="text-align:center;font-size:0.78rem;color:var(--text-muted);">${escapeHtml(strukCfg.headerCatatan || 'Struk Transaksi Operasional')}</div>
+      ${profil.alamat ? `<div style="text-align:center;font-size:0.74rem;color:var(--text-muted);">${escapeHtml(profil.alamat)}</div>` : ''}
+      ${profil.kontak ? `<div style="text-align:center;font-size:0.74rem;color:var(--text-muted);">Telp: ${escapeHtml(profil.kontak)}</div>` : ''}
       <hr class="receipt-hr" />
       <div class="receipt-line"><span>Kode</span><strong>${escapeHtml(trx.kode)}</strong></div>
       <div class="receipt-line"><span>Waktu</span><span>${escapeHtml(formatTanggal(trx.tanggal))}</span></div>
-      <div class="receipt-line"><span>Pelanggan</span><span>${escapeHtml(trx.namaPelanggan)}</span></div>
+      ${strukCfg.tampilkanKasir !== false && trx.petugasNama ? `<div class="receipt-line"><span>Petugas</span><span>${escapeHtml(trx.petugasNama)}</span></div>` : ''}
+      ${strukCfg.tampilkanPelanggan !== false ? `<div class="receipt-line"><span>Pelanggan</span><span>${escapeHtml(trx.namaPelanggan)}</span></div>` : ''}
       <div class="receipt-line"><span>Status</span><span>${escapeHtml(bayarBadge.text)} (${escapeHtml(metodeLabel)})</span></div>
       ${trx.catatan ? `<div class="receipt-line"><span>Catatan</span><span>${escapeHtml(trx.catatan)}</span></div>` : ''}
       <hr class="receipt-hr" />
@@ -833,6 +959,10 @@ function showStrukModal(trxId) {
       ${normalizeStatusBayar(trx.statusBayar) === 'lunas' ? `
         <div class="receipt-line"><span>Dibayar</span><span>${formatRp(trx.bayar)}</span></div>
         <div class="receipt-line"><span>Kembalian</span><span>${formatRp(trx.kembalian)}</span></div>
+      ` : ''}
+      ${strukCfg.footerCatatan ? `
+        <hr class="receipt-hr" />
+        <div style="text-align:center;font-size:0.76rem;color:var(--text-muted);">${escapeHtml(strukCfg.footerCatatan)}</div>
       ` : ''}
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
@@ -1075,6 +1205,7 @@ function showCatatKasbonModal() {
 }
 
 function showTambahBahanModal() {
+  const minDefault = Store.data?.pengaturan?.operasional?.batasMinDefault ?? 3;
   openModal('Tambah Bahan Baku Baru', `
     <form id="form-tambah-bahan" class="form-grid" novalidate>
       <div class="form-error" data-form-error hidden></div>
@@ -1095,7 +1226,7 @@ function showTambahBahanModal() {
       <div class="form-row-2">
         <div class="field">
           <label for="tb-min">Batas Minimum</label>
-          <input id="tb-min" class="input" type="number" step="0.01" min="0" value="2" required />
+          <input id="tb-min" class="input" type="number" step="0.01" min="0" value="${minDefault}" required />
         </div>
         <div class="field">
           <label for="tb-harga">Harga Beli Estimasi (Rp)</label>
@@ -1378,24 +1509,33 @@ function renderDashboard() {
   });
 
   const totalNotifCount = lowStok.length + (belumBayar.length > 0 ? 1 : 0);
+  const profil = Store.data?.pengaturan?.profil || {};
+  const ops = Store.data?.pengaturan?.operasional || {};
+  const perms = getActivePermissions();
+  const namaKedai = profil.namaKedai || 'Kedai Ndrojos';
+  const showWeather = ops.tampilkanTipsCuaca !== false;
 
   return `
     <!-- Sambutan & Cuaca Real-Time -->
-    <section class="hero-grid">
+    <section class="hero-grid" ${!showWeather ? 'style="grid-template-columns:1fr;"' : ''}>
       <div class="welcome-card">
         <div class="welcome-badge">${escapeHtml(getGreetingByHour())} · ${escapeHtml(todayLabel)}</div>
-        <h2 class="welcome-title">Selamat Datang di Kedai Ndrojos</h2>
+        <h2 class="welcome-title">Selamat Datang di ${escapeHtml(namaKedai)}</h2>
         <p class="welcome-desc">
-          Pantau performa penjualan, pergerakan stok bahan baku, antrean dapur, serta arus kas dan piutang pelanggan dalam satu panel operasional terpadu.
+          Masuk sebagai <strong>${escapeHtml(state.session?.nama || 'Pengguna')}</strong>
+          (<span class="role-pill ${perms.isPemilik ? 'pemilik' : 'karyawan'}">${escapeHtml(getRoleLabel(state.session?.role))}</span>) —
+          Pantau pesanan, pergerakan stok bahan baku, serta alur operasional kedai secara terpadu.
         </p>
         <div class="welcome-actions">
           <button class="btn btn-primary btn-sm" data-nav="kasir">Buka Kasir &amp; Pesanan</button>
-          <button class="btn btn-outline btn-sm" data-nav="scm">Supplier &amp; Kontak</button>
+          ${perms.scm ? `<button class="btn btn-outline btn-sm" data-nav="scm">Supplier &amp; Kontak</button>` : ''}
           <button class="btn btn-outline btn-sm" data-nav="utang">Cek Utang Pelanggan</button>
           <button class="btn btn-outline btn-sm" data-nav="dapur">Pantau Dapur (${dapurAktif.length})</button>
+          <button class="btn btn-outline btn-sm" data-nav="pengaturan">Pengaturan</button>
         </div>
       </div>
 
+      ${showWeather ? `
       <div class="weather-card">
         <div class="weather-head">
           <div class="weather-main">
@@ -1428,6 +1568,7 @@ function renderDashboard() {
           </ul>
         </div>
       </div>
+      ` : ''}
     </section>
 
     <!-- Elemen Notifikasi -->
@@ -1450,12 +1591,12 @@ function renderDashboard() {
       </div>
       <div class="notif-actions">
         <button class="btn btn-outline btn-sm" data-nav="stok">Lihat Stok</button>
-        <button class="btn btn-outline btn-sm" data-nav="scm">Kontak &amp; Suggestion Supplier</button>
-        ${lowStok.length > 0 ? `<button class="btn btn-danger btn-sm" data-action="muat-kulakan">Buat Daftar Kulakan</button>` : ''}
+        ${perms.scm ? `<button class="btn btn-outline btn-sm" data-nav="scm">Kontak &amp; Suggestion Supplier</button>` : ''}
+        ${perms.scm && lowStok.length > 0 ? `<button class="btn btn-danger btn-sm" data-action="muat-kulakan">Buat Daftar Kulakan</button>` : ''}
       </div>
     </section>
 
-    ${topSupplier ? `
+    ${perms.scm && topSupplier ? `
       <section class="supplier-suggest-hero" aria-label="Suggestion Supplier">
         <div class="card-header" style="margin-bottom:8px;">
           <div>
@@ -1499,11 +1640,19 @@ function renderDashboard() {
         <span class="kpi-value info">${ringkasHari.jumlahTransaksi} Transaksi</span>
         <span class="kpi-foot">${belumBayar.length} menunggu bayar · ${dapurAktif.length} diproses</span>
       </div>
-      <div class="kpi-card accent-success">
-        <span class="kpi-label">Keuntungan Hari Ini</span>
-        <span class="kpi-value ${ringkasHari.labaRugi >= 0 ? 'success' : 'danger'}">${formatRp(ringkasHari.labaRugi)}</span>
-        <span class="kpi-foot">Masuk ${formatRp(ringkasHari.pemasukan)} − Keluar ${formatRp(ringkasHari.pengeluaran + ringkasHari.totalKerugian)}</span>
-      </div>
+      ${perms.lihatLabaDashboard ? `
+        <div class="kpi-card accent-success">
+          <span class="kpi-label">Keuntungan Hari Ini</span>
+          <span class="kpi-value ${ringkasHari.labaRugi >= 0 ? 'success' : 'danger'}">${formatRp(ringkasHari.labaRugi)}</span>
+          <span class="kpi-foot">Masuk ${formatRp(ringkasHari.pemasukan)} − Keluar ${formatRp(ringkasHari.pengeluaran + ringkasHari.totalKerugian)}</span>
+        </div>
+      ` : `
+        <div class="kpi-card accent-success">
+          <span class="kpi-label">Antrean Dapur Aktif</span>
+          <span class="kpi-value info">${dapurAktif.length} Pesanan</span>
+          <span class="kpi-foot">Laba/Rugi hanya tampil untuk Pemilik</span>
+        </div>
+      `}
       <div class="kpi-card accent-neutral">
         <span class="kpi-label">Total Produk</span>
         <span class="kpi-value">${totalProduk} Menu</span>
@@ -1522,14 +1671,14 @@ function renderDashboard() {
     </div>
 
     <!-- Grafik Line Chart Tren Penjualan 1 Minggu & Arus Kas -->
-    <div class="grid grid-2" style="margin-top:18px;">
+    <div class="grid ${perms.keuangan || perms.lihatLabaDashboard ? 'grid-2' : ''}" style="margin-top:18px;">
       <section class="card">
         <div class="card-header">
           <div>
             <h2 class="card-title"><span class="title-icon">${svgIcon('trending', 17)}</span>Tren Penjualan 1 Minggu</h2>
             <small class="card-sub">Total penjualan lunas 7 hari: <strong>${formatRp(totalPenjualanMinggu)}</strong></small>
           </div>
-          <button class="btn btn-outline btn-sm" data-nav="laporan">Buka Laporan</button>
+          ${perms.laporan ? `<button class="btn btn-outline btn-sm" data-nav="laporan">Buka Laporan</button>` : ''}
         </div>
         ${renderLineChartSvg(
           days.map((d) => d.label),
@@ -1538,29 +1687,31 @@ function renderDashboard() {
         )}
       </section>
 
-      <section class="card">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title"><span class="title-icon">${svgIcon('activity', 17)}</span>Grafik Arus Kas (7 Hari)</h2>
-            <small class="card-sub">
-              Masuk <strong style="color:var(--success);">${formatRp(totalMasukMinggu)}</strong> ·
-              Keluar <strong style="color:var(--danger);">${formatRp(totalKeluarMinggu)}</strong>
-            </small>
+      ${perms.keuangan || perms.lihatLabaDashboard ? `
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('activity', 17)}</span>Grafik Arus Kas (7 Hari)</h2>
+              <small class="card-sub">
+                Masuk <strong style="color:var(--success);">${formatRp(totalMasukMinggu)}</strong> ·
+                Keluar <strong style="color:var(--danger);">${formatRp(totalKeluarMinggu)}</strong>
+              </small>
+            </div>
+            <div class="chart-legend">
+              <span><i class="legend-dot income"></i>Pemasukan</span>
+              <span><i class="legend-dot expense"></i>Pengeluaran</span>
+            </div>
           </div>
-          <div class="chart-legend">
-            <span><i class="legend-dot income"></i>Pemasukan</span>
-            <span><i class="legend-dot expense"></i>Pengeluaran</span>
-          </div>
-        </div>
-        ${renderLineChartSvg(
-          arusHarian.map((a) => a.label),
-          [
-            { name: 'Pemasukan', color: '#059669', data: arusHarian.map((a) => a.pemasukan) },
-            { name: 'Pengeluaran', color: '#dc2626', data: arusHarian.map((a) => a.pengeluaran) },
-          ],
-          'cash7'
-        )}
-      </section>
+          ${renderLineChartSvg(
+            arusHarian.map((a) => a.label),
+            [
+              { name: 'Pemasukan', color: '#059669', data: arusHarian.map((a) => a.pemasukan) },
+              { name: 'Pengeluaran', color: '#dc2626', data: arusHarian.map((a) => a.pengeluaran) },
+            ],
+            'cash7'
+          )}
+        </section>
+      ` : ''}
     </div>
 
     <!-- Produk Paling Laris & Antrean Dapur Saat Ini -->
@@ -1690,20 +1841,25 @@ function renderKasir() {
     { key: 'kasbon', label: 'Kasbon' },
   ];
 
+  const perms = getActivePermissions();
+  const namaKedai = Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos';
+
   return `
     <div class="pos-layout">
       <!-- Katalog Menu -->
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title"><span class="title-icon">${svgIcon('utensils', 17)}</span>Daftar Menu Kedai Ndrojos (${filteredMenu.length})</h2>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('utensils', 17)}</span>Daftar Menu ${escapeHtml(namaKedai)} (${filteredMenu.length})</h2>
           </div>
           <div class="pos-header-tools">
             <input id="kasir-search" class="input" style="max-width:250px;" type="search"
               placeholder="Cari menu makanan atau minuman..." value="${escapeHtml(state.kasirCari)}" />
-            <button type="button" class="btn btn-primary btn-sm" id="btn-tambah-menu">
-              ${svgIcon('plus', 14)}<span>Tambah Menu</span>
-            </button>
+            ${perms.editMenu ? `
+              <button type="button" class="btn btn-primary btn-sm" id="btn-tambah-menu">
+                ${svgIcon('plus', 14)}<span>Tambah Menu</span>
+              </button>
+            ` : ''}
           </div>
         </div>
 
@@ -1728,9 +1884,11 @@ function renderKasir() {
                     ${m.foto
                       ? `<img src="${escapeHtml(m.foto)}" alt="${escapeHtml(m.nama)}" class="menu-photo" />`
                       : `<span class="menu-placeholder-icon">${svgIcon(jenis === 'Minuman' ? 'cup' : 'utensils', 28)}</span>`}
-                    <button type="button" class="menu-edit-btn" data-edit-menu="${m.id}" title="Edit foto &amp; tulisan menu">
-                      ${svgIcon('edit', 12)}<span>Edit</span>
-                    </button>
+                    ${perms.editMenu ? `
+                      <button type="button" class="menu-edit-btn" data-edit-menu="${m.id}" title="Edit foto &amp; tulisan menu">
+                        ${svgIcon('edit', 12)}<span>Edit</span>
+                      </button>
+                    ` : ''}
                   </div>
                   <div class="menu-body">
                     <div class="menu-name">${escapeHtml(m.nama)}</div>
@@ -2104,6 +2262,7 @@ function renderDapur() {
 
 function renderStok() {
   const lowStok = Store.getNotifikasiStok();
+  const perms = getActivePermissions();
 
   return `
     ${lowStok.length > 0 ? `
@@ -2112,7 +2271,7 @@ function renderStok() {
           <strong>Stok di Bawah Batas Minimum (${lowStok.length} bahan):</strong>
           ${lowStok.map((s) => `${escapeHtml(s.nama)} (${s.jumlah}/${s.minStok} ${escapeHtml(s.satuan)})`).join(' · ')}
         </div>
-        <button class="btn btn-danger btn-sm" data-action="muat-kulakan">Buat Daftar Kulakan Otomatis</button>
+        ${perms.scm ? `<button class="btn btn-danger btn-sm" data-action="muat-kulakan">Buat Daftar Kulakan Otomatis</button>` : ''}
       </div>
     ` : ''}
 
@@ -2123,7 +2282,7 @@ function renderStok() {
           <button class="tab-btn ${state.stokTab === 'mutasi' ? 'active' : ''}" data-stok-tab="mutasi">Riwayat Mutasi Stok (${Store.data.mutasiStok.length})</button>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" data-nav="scm">${svgIcon('truck', 14)}<span>Supplier &amp; Kontak</span></button>
+          ${perms.scm ? `<button class="btn btn-outline btn-sm" data-nav="scm">${svgIcon('truck', 14)}<span>Supplier &amp; Kontak</span></button>` : ''}
           <button class="btn btn-outline btn-sm" id="btn-open-pemakaian">${svgIcon('minus', 14)}<span>Pemakaian Produksi</span></button>
           <button class="btn btn-outline btn-sm" id="btn-open-opname">${svgIcon('file', 14)}<span>Stock Opname</span></button>
           <button class="btn btn-primary btn-sm" id="btn-open-tambah-bahan">${svgIcon('plus', 14)}<span>Bahan Baru</span></button>
@@ -2160,8 +2319,8 @@ function renderStok() {
                     <td>
                       <button class="btn btn-outline btn-sm" data-quick-pakai="${s.id}">Pakai</button>
                       <button class="btn btn-outline btn-sm" data-quick-opname="${s.id}">Opname</button>
-                      <button class="btn btn-outline btn-sm" data-suggest-bahan="${s.id}">Supplier</button>
-                      <button class="btn btn-danger btn-sm" data-hapus-bahan="${s.id}">Hapus</button>
+                      ${perms.scm ? `<button class="btn btn-outline btn-sm" data-suggest-bahan="${s.id}">Supplier</button>` : ''}
+                      ${perms.hapusStok ? `<button class="btn btn-danger btn-sm" data-hapus-bahan="${s.id}">Hapus</button>` : ''}
                     </td>
                   </tr>
                 `;
@@ -3155,8 +3314,673 @@ function renderLaporan() {
   `;
 }
 
+// ── Halaman Login (Karyawan & Pemilik) ────────────────────────────────────────
+function getRolePermissionSummary(role) {
+  if (role === 'pemilik') {
+    return 'Akses penuh ke seluruh modul: Dashboard (termasuk Laba/Rugi), Kasir, Utang, Antrean Dapur, Stok, Supplier, Keuangan, Laporan, dan Pengaturan Sistem.';
+  }
+  const akses = Store.data?.pengaturan?.aksesKaryawan || {};
+  const list = ['Dashboard Operasional', 'Kasir & Pesanan', 'Utang Pelanggan', 'Antrean Dapur', 'Stok & Opname'];
+  if (akses.izinkanScm) list.push('Supplier & Pembelian');
+  if (akses.izinkanKeuangan) list.push('Keuangan');
+  if (akses.izinkanLaporan) list.push('Laporan');
+  return `Modul aktif: ${list.join(', ')}. Pengaturan sistem & akun dikelola Pemilik.`;
+}
+
+function renderLoginScreen() {
+  if (!elLoginScreen) return;
+  const profil = Store.data?.pengaturan?.profil || {};
+  const namaKedai = profil.namaKedai || 'Kedai Ndrojos';
+  const tagline = profil.tagline || 'Sistem Operasional Terintegrasi';
+  const role = state.loginRole === 'pemilik' ? 'pemilik' : 'karyawan';
+  const accounts = (Store.data?.akun || []).filter((a) => a.role === role && a.aktif);
+
+  if (!state.loginAkunId || (state.loginAkunId !== 'manual' && !accounts.some((a) => String(a.id) === String(state.loginAkunId)))) {
+    state.loginAkunId = accounts[0] ? String(accounts[0].id) : 'manual';
+  }
+
+  const hasPin = Store.hasPin(role);
+  const isManual = state.loginAkunId === 'manual';
+
+  elLoginScreen.innerHTML = `
+    <div class="login-shell">
+      <div class="login-showcase">
+        <div>
+          <div class="login-brand-row">
+            <div class="login-brand-logo" aria-hidden="true">${svgIcon('utensils', 24)}</div>
+            <div>
+              <h1 class="login-brand-name">${escapeHtml(namaKedai)}</h1>
+              <p class="login-brand-tag">${escapeHtml(tagline)}</p>
+            </div>
+          </div>
+
+          <div style="margin-top:26px;">
+            <h2 class="login-showcase-headline">Satu Sistem Terpadu untuk Operasional &amp; Manajemen Kedai</h2>
+            <p class="login-showcase-desc">
+              Masuk sesuai peran kerja Anda untuk mencatat pesanan kasir, memantau antrean dapur, menjaga stok bahan baku, dan mengelola keuangan kedai.
+            </p>
+            <div class="login-feature-list">
+              <div class="login-feature-pill">${svgIcon('cart', 15)}<span>Kasir &amp; Struk Otomatis</span></div>
+              <div class="login-feature-pill">${svgIcon('flame', 15)}<span>Antrean Dapur Real-Time</span></div>
+              <div class="login-feature-pill">${svgIcon('box', 15)}<span>Stok &amp; Opname Bahan</span></div>
+              <div class="login-feature-pill">${svgIcon('trending', 15)}<span>Keuangan &amp; Laporan</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="login-showcase-foot">
+          <div><strong>Lokasi:</strong> ${escapeHtml(profil.alamat || 'Seyegan, Sleman, D.I. Yogyakarta')}</div>
+          <div><strong>Jam Operasional:</strong> ${escapeHtml(profil.jamBuka || '09:00 – 21:00 WIB')} · <strong>Kontak:</strong> ${escapeHtml(profil.kontak || '-')}</div>
+        </div>
+      </div>
+
+      <div class="login-card">
+        <div class="login-card-header">
+          <span class="badge badge-warning" style="margin-bottom:8px;">Mode Data Simulasi (Dummy)</span>
+          <h2>Masuk ke Sistem</h2>
+          <p>Pilih peran <strong>Karyawan</strong> atau <strong>Pemilik</strong> untuk melanjutkan.</p>
+        </div>
+
+        <div class="role-switcher" role="tablist" aria-label="Pilih Peran Login">
+          <button type="button" class="role-option ${role === 'karyawan' ? 'active' : ''}" data-login-role="karyawan" role="tab" aria-selected="${role === 'karyawan'}">
+            <div class="role-option-head">
+              <span>Karyawan</span>
+              ${svgIcon('users', 17)}
+            </div>
+            <span class="role-option-sub">Kasir, Antrean Dapur, Utang &amp; Stok harian</span>
+          </button>
+          <button type="button" class="role-option ${role === 'pemilik' ? 'active' : ''}" data-login-role="pemilik" role="tab" aria-selected="${role === 'pemilik'}">
+            <div class="role-option-head">
+              <span>Pemilik</span>
+              ${svgIcon('shield', 17)}
+            </div>
+            <span class="role-option-sub">Akses penuh Keuangan, Laporan &amp; Pengaturan</span>
+          </button>
+        </div>
+
+        <div class="login-perm-box">
+          <strong>Hak Akses ${escapeHtml(getRoleLabel(role))}:</strong>
+          <span>${escapeHtml(getRolePermissionSummary(role))}</span>
+        </div>
+
+        <form id="form-login" class="form-grid" novalidate>
+          ${state.loginError ? `<div class="form-error">${escapeHtml(state.loginError)}</div>` : ''}
+
+          <div class="field">
+            <label for="login-akun-select">Pilih Akun ${escapeHtml(getRoleLabel(role))}</label>
+            <select id="login-akun-select" class="select">
+              ${accounts.map((a) => `
+                <option value="${a.id}" ${String(state.loginAkunId) === String(a.id) ? 'selected' : ''}>
+                  ${escapeHtml(a.nama)} — ${escapeHtml(a.jabatan)} (${escapeHtml(a.shift)})
+                </option>
+              `).join('')}
+              <option value="manual" ${isManual ? 'selected' : ''}>Isi Nama Petugas Manual (Simulasi)</option>
+            </select>
+          </div>
+
+          ${isManual ? `
+            <div class="form-row-2">
+              <div class="field">
+                <label for="login-nama-manual">Nama Petugas (Dummy)</label>
+                <input id="login-nama-manual" class="input" value="${escapeHtml(state.loginNamaManual)}" placeholder="${role === 'pemilik' ? 'Contoh: Pemilik Demo' : 'Contoh: Staf Kasir Demo'}" />
+              </div>
+              <div class="field">
+                <label for="login-shift-manual">Shift / Bagian</label>
+                <input id="login-shift-manual" class="input" value="${escapeHtml(state.loginShiftManual)}" placeholder="Pagi / Sore" />
+              </div>
+            </div>
+          ` : ''}
+
+          ${hasPin ? `
+            <div class="field">
+              <label for="login-pin">PIN Akses ${escapeHtml(getRoleLabel(role))}</label>
+              <div class="pin-input-wrap">
+                <input id="login-pin" class="input" type="${state.loginShowPin ? 'text' : 'password'}"
+                  autocomplete="off" placeholder="Masukkan PIN akses lokal" required />
+                <button type="button" class="pin-toggle-btn" id="btn-toggle-login-pin" aria-label="Tampilkan atau sembunyikan PIN">
+                  ${svgIcon(state.loginShowPin ? 'eyeOff' : 'eye', 16)}
+                </button>
+              </div>
+            </div>
+          ` : `
+            <div class="banner banner-info" style="margin:0;padding:10px 12px;font-size:0.8rem;">
+              <span>${svgIcon('unlock', 14)} <strong>PIN belum diaktifkan</strong> untuk peran ${escapeHtml(getRoleLabel(role))}. Anda bisa langsung masuk, lalu mengatur PIN lokal di menu <strong>Pengaturan</strong>.</span>
+            </div>
+          `}
+
+          <button type="submit" class="btn btn-primary btn-full" style="min-height:44px;font-size:0.95rem;">
+            <span>Masuk sebagai ${escapeHtml(getRoleLabel(role))}</span>
+          </button>
+        </form>
+
+        <div class="login-divider">Akses Cepat Simulasi</div>
+
+        <div class="quick-login-row">
+          <button type="button" class="btn btn-outline btn-sm" data-quick-login="karyawan">
+            ${svgIcon('users', 14)}<span>Masuk Karyawan</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" data-quick-login="pemilik">
+            ${svgIcon('shield', 14)}<span>Masuk Pemilik</span>
+          </button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.78rem;color:var(--text-muted);">
+          <span>Data tersimpan lokal di browser.</span>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-login-reset-dummy">Reset Data Dummy</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ── Fitur Pengaturan ──────────────────────────────────────────────────────────
+function showAkunModal(akunId = null) {
+  const existing = akunId ? (Store.data.akun || []).find((a) => a.id === Number(akunId)) : null;
+  const isEdit = Boolean(existing);
+  openModal(isEdit ? `Edit Akun — ${existing.nama}` : 'Tambah Akun Pengguna (Dummy)', `
+    <form id="form-akun-item" class="form-grid" data-akun-id="${existing ? existing.id : ''}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      <div class="field">
+        <label for="ak-nama">Nama Tampilan (Dummy)</label>
+        <input id="ak-nama" class="input" required value="${escapeHtml(existing?.nama || '')}" placeholder="Contoh: Staf Kasir Sore (Demo)" />
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="ak-role">Peran</label>
+          <select id="ak-role" class="select">
+            <option value="karyawan" ${(existing?.role || 'karyawan') === 'karyawan' ? 'selected' : ''}>Karyawan</option>
+            <option value="pemilik" ${existing?.role === 'pemilik' ? 'selected' : ''}>Pemilik</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ak-username">ID / Username</label>
+          <input id="ak-username" class="input" value="${escapeHtml(existing?.username || '')}" placeholder="contoh: kasir-sore" />
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="ak-jabatan">Jabatan / Bagian</label>
+          <input id="ak-jabatan" class="input" value="${escapeHtml(existing?.jabatan || '')}" placeholder="Kasir / Dapur / Pemilik Usaha" />
+        </div>
+        <div class="field">
+          <label for="ak-shift">Shift Kerja</label>
+          <input id="ak-shift" class="input" value="${escapeHtml(existing?.shift || 'Pagi (09:00–16:00)')}" placeholder="Pagi / Sore / Full Day" />
+        </div>
+      </div>
+      <label class="setting-toggle-row" style="cursor:pointer;">
+        <div class="setting-toggle-info">
+          <div class="setting-toggle-title">Status Akun Aktif</div>
+          <div class="setting-toggle-desc">Akun nonaktif tidak akan muncul di pilihan halaman login.</div>
+        </div>
+        <span class="switch-control">
+          <input type="checkbox" id="ak-aktif" ${existing ? (existing.aktif ? 'checked' : '') : 'checked'} />
+        </span>
+      </label>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
+        <button type="submit" class="btn btn-primary">${isEdit ? 'Simpan Perubahan' : 'Tambah Akun'}</button>
+      </div>
+    </form>
+  `);
+}
+
+function renderPengaturan() {
+  const cfg = Store.data.pengaturan;
+  const profil = cfg.profil;
+  const struk = cfg.struk;
+  const ops = cfg.operasional;
+  const akses = cfg.aksesKaryawan;
+  const keamanan = cfg.keamanan;
+  const session = state.session || { nama: 'Pengguna', role: 'karyawan', jabatan: '-', shift: '-' };
+  const isPemilik = session.role === 'pemilik';
+  const activeTab = isPemilik
+    ? state.pengaturanTab
+    : (['operasional', 'akun_saya', 'profil'].includes(state.pengaturanTab) ? state.pengaturanTab : 'akun_saya');
+
+  const tabs = isPemilik
+    ? [
+        { key: 'profil', label: 'Profil Kedai & Struk' },
+        { key: 'operasional', label: 'Operasional & Tampilan' },
+        { key: 'akses', label: 'Hak Akses, Akun & PIN' },
+        { key: 'cadangan', label: 'Data & Cadangan' },
+        { key: 'akun_saya', label: 'Sesi Saya' },
+      ]
+    : [
+        { key: 'akun_saya', label: 'Akun & Sesi Saya' },
+        { key: 'operasional', label: 'Preferensi Tampilan' },
+        { key: 'profil', label: 'Info Kedai' },
+      ];
+
+  return `
+    ${!isPemilik ? `
+      <div class="banner banner-info">
+        <div>
+          <strong>Mode Karyawan:</strong> Anda dapat mengelola sesi login dan preferensi tampilan Anda. Pengaturan usaha, keuangan, hak akses, dan PIN dikelola oleh <strong>Pemilik</strong>.
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-switch-to-login">Ganti ke Akun Pemilik</button>
+      </div>
+    ` : ''}
+
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header" style="margin-bottom:0;">
+        <div class="tabs" style="margin:0;">
+          ${tabs.map((t) => `
+            <button type="button" class="tab-btn ${activeTab === t.key ? 'active' : ''}" data-set-tab="${t.key}">
+              ${escapeHtml(t.label)}
+            </button>
+          `).join('')}
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-pengaturan-logout">
+          ${svgIcon('logout', 14)}<span>Keluar / Ganti Akun</span>
+        </button>
+      </div>
+    </div>
+
+    ${activeTab === 'akun_saya' ? `
+      <div class="profile-summary-card">
+        <div class="account-card-left">
+          <div class="user-avatar ${session.role}" style="width:48px;height:48px;font-size:1.05rem;">
+            ${escapeHtml(getInitials(session.nama))}
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:1.05rem;">${escapeHtml(session.nama)}</strong>
+              <span class="role-pill ${session.role}">${escapeHtml(getRoleLabel(session.role))}</span>
+            </div>
+            <div style="font-size:0.84rem;color:var(--text-muted);margin-top:2px;">
+              ${escapeHtml(session.jabatan || '-')} · Shift: ${escapeHtml(session.shift || '-')}
+            </div>
+            <div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">
+              Masuk pada: ${escapeHtml(formatTanggal(session.loginAt))}
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-pengaturan-switch-role">
+            ${svgIcon('users', 14)}<span>Beralih ke Halaman Login</span>
+          </button>
+        </div>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title"><span class="title-icon">${svgIcon('shield', 17)}</span>Ringkasan Hak Akses Sesi Ini</h2>
+        </div>
+        <div class="login-perm-box">
+          <strong>Peran Aktif: ${escapeHtml(getRoleLabel(session.role))}</strong>
+          <span>${escapeHtml(getRolePermissionSummary(session.role))}</span>
+        </div>
+      </section>
+    ` : ''}
+
+    ${activeTab === 'profil' ? (isPemilik ? `
+      <div class="settings-grid">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('utensils', 17)}</span>Identitas &amp; Info Kedai</h2>
+              <small class="card-sub">Nama kedai dan info ini langsung tampil di sidebar, dashboard, struk, dan pesan supplier.</small>
+            </div>
+          </div>
+          <form id="form-set-profil" class="form-grid" novalidate>
+            <div class="form-error" data-form-error hidden></div>
+            <div class="field">
+              <label for="set-nama-kedai">Nama Kedai</label>
+              <input id="set-nama-kedai" class="input" required value="${escapeHtml(profil.namaKedai)}" />
+            </div>
+            <div class="field">
+              <label for="set-tagline">Tagline / Subjudul</label>
+              <input id="set-tagline" class="input" value="${escapeHtml(profil.tagline)}" />
+            </div>
+            <div class="field">
+              <label for="set-alamat">Alamat Usaha</label>
+              <textarea id="set-alamat" class="textarea" rows="2">${escapeHtml(profil.alamat)}</textarea>
+            </div>
+            <div class="form-row-2">
+              <div class="field">
+                <label for="set-kontak">Nomor Kontak (Dummy)</label>
+                <input id="set-kontak" class="input" value="${escapeHtml(profil.kontak)}" />
+              </div>
+              <div class="field">
+                <label for="set-jam">Jam Operasional</label>
+                <input id="set-jam" class="input" value="${escapeHtml(profil.jamBuka)}" />
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Simpan Profil Kedai</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('printer', 17)}</span>Pengaturan Struk &amp; Kasir</h2>
+              <small class="card-sub">Atur tampilan struk transaksi yang dicetak dari modul Kasir.</small>
+            </div>
+          </div>
+          <form id="form-set-struk" class="form-grid" novalidate>
+            <div class="form-error" data-form-error hidden></div>
+            <div class="field">
+              <label for="set-struk-header">Judul Sub-Header Struk</label>
+              <input id="set-struk-header" class="input" value="${escapeHtml(struk.headerCatatan)}" />
+            </div>
+            <div class="field">
+              <label for="set-struk-footer">Catatan Footer Struk</label>
+              <textarea id="set-struk-footer" class="textarea" rows="2">${escapeHtml(struk.footerCatatan)}</textarea>
+            </div>
+            <div class="setting-toggle-list">
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Tampilkan Nama Petugas / Kasir</div>
+                  <div class="setting-toggle-desc">Mencantumkan nama akun yang memproses order pada struk.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="set-struk-kasir" ${struk.tampilkanKasir ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Tampilkan Nama Pelanggan</div>
+                  <div class="setting-toggle-desc">Menampilkan nama pelanggan pada rincian struk pesanan.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="set-struk-pelanggan" ${struk.tampilkanPelanggan ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Otomatis Buka Modal Struk</div>
+                  <div class="setting-toggle-desc">Langsung menampilkan pratinjau struk setelah pesanan kasir dikirim.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="set-struk-auto" ${struk.autoBukaStruk ? 'checked' : ''} /></span>
+              </label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Simpan Pengaturan Struk</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    ` : `
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title"><span class="title-icon">${svgIcon('utensils', 17)}</span>Informasi Kedai (Baca Saja)</h2>
+        </div>
+        <div class="supplier-contact-box" style="margin:0;">
+          <div><strong>Nama Kedai:</strong> ${escapeHtml(profil.namaKedai)}</div>
+          <div><strong>Tagline:</strong> ${escapeHtml(profil.tagline)}</div>
+          <div><strong>Alamat:</strong> ${escapeHtml(profil.alamat)}</div>
+          <div><strong>Kontak:</strong> ${escapeHtml(profil.kontak)}</div>
+          <div><strong>Jam Operasional:</strong> ${escapeHtml(profil.jamBuka)}</div>
+        </div>
+      </section>
+    `) : ''}
+
+    ${activeTab === 'operasional' ? `
+      <div class="settings-grid">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('settings', 17)}</span>Preferensi Tampilan &amp; Notifikasi</h2>
+              <small class="card-sub">Atur kepadatan tata letak dan widget dashboard sesuai kenyamanan kerja.</small>
+            </div>
+          </div>
+          <form id="form-set-tampilan" class="form-grid" novalidate>
+            <div class="form-error" data-form-error hidden></div>
+            <div class="field">
+              <label for="set-mode-tampilan">Kepadatan Tata Letak</label>
+              <select id="set-mode-tampilan" class="select">
+                <option value="nyaman" ${ops.modeTampilan === 'nyaman' ? 'selected' : ''}>Nyaman (Spasi Lega — Standar)</option>
+                <option value="padat" ${ops.modeTampilan === 'padat' ? 'selected' : ''}>Padat (Ringkas untuk Layar Kecil)</option>
+              </select>
+            </div>
+            <div class="setting-toggle-list">
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Tampilkan Kartu Cuaca &amp; Tips Bisnis</div>
+                  <div class="setting-toggle-desc">Widget cuaca Sleman dan saran upsell otomatis di Dashboard.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="set-tampil-cuaca" ${ops.tampilkanTipsCuaca ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Peringatan Toast Stok Minimum</div>
+                  <div class="setting-toggle-desc">Munculkan notifikasi peringatan setiap transaksi kasir membuat stok menipis.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="set-toast-stok" ${ops.peringatanStokToast ? 'checked' : ''} /></span>
+              </label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Simpan Preferensi</button>
+            </div>
+          </form>
+        </section>
+
+        ${isPemilik ? `
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title"><span class="title-icon">${svgIcon('box', 17)}</span>Parameter Kas &amp; Stok (Pemilik)</h2>
+                <small class="card-sub">Memengaruhi perhitungan saldo kas berjalan dan batas minimum bahan baru.</small>
+              </div>
+            </div>
+            <form id="form-set-param" class="form-grid" novalidate>
+              <div class="form-error" data-form-error hidden></div>
+              <div class="field">
+                <label for="set-saldo-awal">Saldo Awal / Modal Kas (Rp)</label>
+                <input id="set-saldo-awal" class="input" type="number" min="0" step="1000" value="${Number(ops.saldoAwalKas) || 0}" required />
+              </div>
+              <div class="field">
+                <label for="set-min-default">Batas Minimum Stok Default (untuk Bahan Baru)</label>
+                <input id="set-min-default" class="input" type="number" min="0" step="0.1" value="${Number(ops.batasMinDefault) || 0}" required />
+              </div>
+              <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-apply-min-all">Terapkan Batas Min ke Semua Bahan</button>
+                <button type="submit" class="btn btn-primary">Simpan Parameter</button>
+              </div>
+            </form>
+          </section>
+        ` : ''}
+      </div>
+    ` : ''}
+
+    ${isPemilik && activeTab === 'akses' ? `
+      <div class="settings-grid">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('shield', 17)}</span>Hak Akses Karyawan</h2>
+              <small class="card-sub">Kontrol modul mana yang boleh dibuka saat masuk dengan peran Karyawan.</small>
+            </div>
+          </div>
+          <form id="form-set-akses" class="form-grid" novalidate>
+            <div class="setting-toggle-list">
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Akses Supplier &amp; Pembelian (SCM)</div>
+                  <div class="setting-toggle-desc">Melihat kontak pemasok, suggestion, dan mencatat kulakan.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="aks-scm" ${akses.izinkanScm ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Akses Keuangan &amp; Arus Kas</div>
+                  <div class="setting-toggle-desc">Melihat saldo kas, pengeluaran operasional, dan refund.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="aks-keuangan" ${akses.izinkanKeuangan ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Akses Laporan Terintegrasi</div>
+                  <div class="setting-toggle-desc">Melihat laporan laba/rugi, penjualan, dan ekspor CSV.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="aks-laporan" ${akses.izinkanLaporan ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Tampilkan Laba/Rugi di Dashboard</div>
+                  <div class="setting-toggle-desc">Jika nonaktif, KPI keuntungan diganti dengan status antrean dapur.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="aks-laba" ${akses.izinkanLihatLabaDashboard ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Izinkan Tambah / Edit Menu Kasir</div>
+                  <div class="setting-toggle-desc">Karyawan dapat menambah, mengubah harga, atau foto menu.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="aks-menu" ${akses.izinkanEditMenu ? 'checked' : ''} /></span>
+              </label>
+              <label class="setting-toggle-row">
+                <div class="setting-toggle-info">
+                  <div class="setting-toggle-title">Izinkan Hapus Bahan di Stok</div>
+                  <div class="setting-toggle-desc">Nonaktifkan untuk mencegah penghapusan bahan secara tidak sengaja.</div>
+                </div>
+                <span class="switch-control"><input type="checkbox" id="aks-stok" ${akses.izinkanHapusStok ? 'checked' : ''} /></span>
+              </label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Simpan Hak Akses</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('lock', 17)}</span>Keamanan Login &amp; PIN Lokal</h2>
+              <small class="card-sub">PIN disimpan sebagai hash lokal di browser Anda, tidak ditulis dalam kode.</small>
+            </div>
+          </div>
+
+          <div class="setting-toggle-list" style="margin-bottom:14px;">
+            <label class="setting-toggle-row">
+              <div class="setting-toggle-info">
+                <div class="setting-toggle-title">Wajibkan Halaman Login Saat Buka Web</div>
+                <div class="setting-toggle-desc">Menampilkan halaman pilih peran Karyawan/Pemilik bila belum ada sesi aktif.</div>
+              </div>
+              <span class="switch-control"><input type="checkbox" id="kem-wajib-login" ${keamanan.wajibLogin ? 'checked' : ''} /></span>
+            </label>
+          </div>
+
+          <form id="form-pin-pemilik" class="form-grid" style="padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:12px;" novalidate>
+            <div class="form-error" data-form-error hidden></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong>PIN Peran Pemilik</strong>
+              <span class="badge ${Store.hasPin('pemilik') ? 'badge-success' : 'badge-muted'}">
+                ${Store.hasPin('pemilik') ? 'PIN Aktif' : 'Belum Diatur'}
+              </span>
+            </div>
+            <div class="form-row-2">
+              <input id="pin-pemilik-1" class="input" type="password" autocomplete="new-password" placeholder="PIN baru (4–12 karakter)" />
+              <input id="pin-pemilik-2" class="input" type="password" autocomplete="new-password" placeholder="Ulangi PIN" />
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              ${Store.hasPin('pemilik') ? `<button type="button" class="btn btn-outline btn-sm" data-disable-pin="pemilik">Nonaktifkan PIN</button>` : ''}
+              <button type="submit" class="btn btn-primary btn-sm">Simpan PIN Pemilik</button>
+            </div>
+          </form>
+
+          <form id="form-pin-karyawan" class="form-grid" style="padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);" novalidate>
+            <div class="form-error" data-form-error hidden></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong>PIN Peran Karyawan</strong>
+              <span class="badge ${Store.hasPin('karyawan') ? 'badge-success' : 'badge-muted'}">
+                ${Store.hasPin('karyawan') ? 'PIN Aktif' : 'Belum Diatur'}
+              </span>
+            </div>
+            <div class="form-row-2">
+              <input id="pin-karyawan-1" class="input" type="password" autocomplete="new-password" placeholder="PIN baru (4–12 karakter)" />
+              <input id="pin-karyawan-2" class="input" type="password" autocomplete="new-password" placeholder="Ulangi PIN" />
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;">
+              ${Store.hasPin('karyawan') ? `<button type="button" class="btn btn-outline btn-sm" data-disable-pin="karyawan">Nonaktifkan PIN</button>` : ''}
+              <button type="submit" class="btn btn-primary btn-sm">Simpan PIN Karyawan</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="card" style="margin-top:16px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('users', 17)}</span>Daftar Akun Pengguna (Dummy)</h2>
+            <small class="card-sub">Akun yang muncul pada pilihan Halaman Login Karyawan dan Pemilik.</small>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-tambah-akun">
+            ${svgIcon('plus', 14)}<span>Tambah Akun</span>
+          </button>
+        </div>
+        <div class="account-list">
+          ${(Store.data.akun || []).map((a) => `
+            <div class="account-card ${a.aktif ? '' : 'inactive'}">
+              <div class="account-card-left">
+                <div class="user-avatar ${a.role}">${escapeHtml(getInitials(a.nama))}</div>
+                <div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>${escapeHtml(a.nama)}</strong>
+                    <span class="role-pill ${a.role}">${escapeHtml(getRoleLabel(a.role))}</span>
+                    <span class="badge ${a.aktif ? 'badge-success' : 'badge-muted'}">${a.aktif ? 'Aktif' : 'Nonaktif'}</span>
+                  </div>
+                  <div style="font-size:0.8rem;color:var(--text-muted);">
+                    @${escapeHtml(a.username)} · ${escapeHtml(a.jabatan)} · Shift: ${escapeHtml(a.shift)}
+                  </div>
+                </div>
+              </div>
+              <div class="account-card-actions">
+                <button type="button" class="btn btn-outline btn-sm" data-edit-akun="${a.id}">Edit</button>
+                <button type="button" class="btn btn-danger btn-sm" data-hapus-akun="${a.id}">Hapus</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    ` : ''}
+
+    ${isPemilik && activeTab === 'cadangan' ? `
+      <div class="settings-grid">
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('download', 17)}</span>Ekspor &amp; Impor Backup Data</h2>
+              <small class="card-sub">Simpan salinan seluruh database lokal (menu, transaksi, stok, utang, supplier, pengaturan) ke file JSON.</small>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+            <button type="button" class="btn btn-primary" id="btn-export-backup">
+              ${svgIcon('download', 15)}<span>Unduh Backup JSON</span>
+            </button>
+            <label class="btn btn-outline" style="cursor:pointer;">
+              ${svgIcon('upload', 15)}<span>Pulihkan dari File JSON</span>
+              <input type="file" id="input-import-backup" accept="application/json,.json" hidden />
+            </label>
+          </div>
+          <div class="banner banner-info" style="margin:0;">
+            <span>Versi skema data: <strong>${escapeHtml(Store.data.meta?.versi || '2.2.0')}</strong> · Total transaksi: <strong>${Store.data.transaksi.length}</strong> · Total bahan stok: <strong>${Store.data.stok.length}</strong></span>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title"><span class="title-icon">${svgIcon('refresh', 17)}</span>Reset Data Simulasi</h2>
+              <small class="card-sub">Kembalikan seluruh data aplikasi ke kondisi dummy awal.</small>
+            </div>
+          </div>
+          <p style="margin:0 0 12px;color:var(--text-muted);font-size:0.86rem;">
+            Tindakan ini akan menghapus transaksi uji coba, perubahan stok, pengaturan, dan PIN yang tersimpan di penyimpanan lokal browser ini.
+          </p>
+          <button type="button" class="btn btn-danger" id="btn-pengaturan-reset-dummy">
+            ${svgIcon('refresh', 15)}<span>Reset Semua Data ke Kondisi Awal</span>
+          </button>
+        </section>
+      </div>
+    ` : ''}
+  `;
+}
+
 // ── Main Render & Event Binding ───────────────────────────────────────────────
 function render() {
+  applyStoreThemeAndBranding();
+  updateShellSessionUI();
+  if (!state.session) return;
+
   updateBadges();
   const views = {
     dashboard: renderDashboard,
@@ -3167,6 +3991,7 @@ function render() {
     scm: renderScm,
     keuangan: renderKeuangan,
     laporan: renderLaporan,
+    pengaturan: renderPengaturan,
   };
   elContent.innerHTML = (views[state.view] || renderDashboard)();
 }
@@ -3202,6 +4027,8 @@ function submitKasirOrder(modeOverride = null) {
       modeBayar,
       metodeBayar: modeBayar === 'bayar_nanti' ? 'belum_bayar' : state.kasirMetodeBayar,
       uangDiterima: state.kasirUangBayar,
+      petugasNama: state.session?.nama || '',
+      petugasRole: state.session?.role || '',
     });
     state.cart = [];
     state.kasirPelanggan = '';
@@ -3212,15 +4039,140 @@ function submitKasirOrder(modeOverride = null) {
       `Pesanan ${trx.kode} masuk ke dapur (${trx.statusBayar === 'lunas' ? `Lunas · ${getLabelMetodeBayar(trx.metodeBayar)}` : trx.statusBayar === 'kasbon' ? 'Kasbon' : 'Bayar Nanti'}).`,
       'success'
     );
+    const ops = Store.data?.pengaturan?.operasional || {};
+    const strukCfg = Store.data?.pengaturan?.struk || {};
     const lowCount = Store.getNotifikasiStok().length;
-    if (lowCount > 0) {
+    if (lowCount > 0 && ops.peringatanStokToast !== false) {
       showToast(`Perhatian: ${lowCount} bahan baku menyentuh batas minimum.`, 'warning');
     }
     render();
-    showStrukModal(trx.id);
+    if (strukCfg.autoBukaStruk !== false) {
+      showStrukModal(trx.id);
+    }
   } catch (err) {
     showToast(err.message, 'danger');
   }
+}
+
+function performLogout(message = 'Anda telah keluar. Silakan pilih akun Karyawan atau Pemilik.') {
+  Store.clearSession();
+  state.session = null;
+  state.loginError = '';
+  state.notifOpen = false;
+  closeModal();
+  toggleSidebar(false);
+  render();
+  if (message) showToast(message, 'info');
+}
+
+function handleLoginSuccess(session) {
+  state.session = session;
+  state.loginError = '';
+  state.view = 'dashboard';
+  state.pengaturanTab = session.role === 'pemilik' ? 'profil' : 'akun_saya';
+  setView('dashboard');
+  showToast(`Selamat datang, ${session.nama} (${getRoleLabel(session.role)}).`, 'success');
+}
+
+function bindLoginEvents() {
+  if (!elLoginScreen) return;
+
+  elLoginScreen.addEventListener('click', (e) => {
+    const roleBtn = e.target.closest('[data-login-role]');
+    if (roleBtn) {
+      state.loginRole = roleBtn.dataset.loginRole === 'pemilik' ? 'pemilik' : 'karyawan';
+      state.loginAkunId = '';
+      state.loginError = '';
+      renderLoginScreen();
+      return;
+    }
+
+    if (e.target.closest('#btn-toggle-login-pin')) {
+      const pinVal = document.getElementById('login-pin')?.value || '';
+      state.loginShowPin = !state.loginShowPin;
+      renderLoginScreen();
+      const restored = document.getElementById('login-pin');
+      if (restored) {
+        restored.value = pinVal;
+        restored.focus();
+      }
+      return;
+    }
+
+    const quickBtn = e.target.closest('[data-quick-login]');
+    if (quickBtn) {
+      const targetRole = quickBtn.dataset.quickLogin === 'pemilik' ? 'pemilik' : 'karyawan';
+      if (Store.hasPin(targetRole)) {
+        state.loginRole = targetRole;
+        state.loginAkunId = '';
+        state.loginError = `Peran ${getRoleLabel(targetRole)} memerlukan PIN akses.`;
+        renderLoginScreen();
+        document.getElementById('login-pin')?.focus();
+        return;
+      }
+      try {
+        const accounts = (Store.data?.akun || []).filter((a) => a.role === targetRole && a.aktif);
+        const session = Store.login({
+          role: targetRole,
+          akunId: accounts[0] ? accounts[0].id : 'manual',
+        });
+        handleLoginSuccess(session);
+      } catch (err) {
+        state.loginError = err.message;
+        renderLoginScreen();
+      }
+      return;
+    }
+
+    if (e.target.closest('#btn-login-reset-dummy')) {
+      if (confirm('Reset seluruh data simulasi ke kondisi dummy awal?')) {
+        Store.resetDummyData();
+        Store.clearSession();
+        state.loginError = '';
+        state.loginAkunId = '';
+        renderLoginScreen();
+        showToast('Data simulasi berhasil direset.', 'info');
+      }
+    }
+  });
+
+  elLoginScreen.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'login-akun-select') {
+      state.loginAkunId = t.value;
+      state.loginError = '';
+      renderLoginScreen();
+    }
+  });
+
+  elLoginScreen.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'login-nama-manual') state.loginNamaManual = t.value;
+    if (t.id === 'login-shift-manual') state.loginShiftManual = t.value;
+  });
+
+  elLoginScreen.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (e.target.id !== 'form-login') return;
+    try {
+      const akunSel = document.getElementById('login-akun-select')?.value || state.loginAkunId || 'manual';
+      const pinVal = document.getElementById('login-pin')?.value || '';
+      const namaManual = document.getElementById('login-nama-manual')?.value ?? state.loginNamaManual;
+      const shiftManual = document.getElementById('login-shift-manual')?.value ?? state.loginShiftManual;
+      const session = Store.login({
+        role: state.loginRole,
+        akunId: akunSel,
+        namaManual,
+        shiftManual,
+        pin: pinVal,
+      });
+      handleLoginSuccess(session);
+    } catch (err) {
+      state.loginError = err.message;
+      renderLoginScreen();
+      document.getElementById('login-pin')?.focus();
+    }
+  });
 }
 
 function bindGlobalEvents() {
@@ -3264,8 +4216,17 @@ function bindGlobalEvents() {
     if (e.target === elModalOverlay) closeModal();
   });
 
-  // Reset dummy data
+  // Reset dummy data & Logout
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
+    performLogout();
+  });
+
   document.getElementById('btn-reset-data')?.addEventListener('click', () => {
+    if (state.session?.role !== 'pemilik') {
+      showToast('Hanya Pemilik yang dapat mereset data dummy.', 'warning');
+      return;
+    }
+    if (!confirm('Reset seluruh data simulasi (dummy) ke kondisi awal?')) return;
     Store.resetDummyData();
     state.cart = [];
     state.poItems = [];
@@ -3489,6 +4450,87 @@ function bindGlobalEvents() {
       render();
       return;
     }
+    if (target.dataset.setTab) {
+      state.pengaturanTab = target.dataset.setTab;
+      render();
+      return;
+    }
+    if (target.id === 'btn-pengaturan-logout' || target.id === 'btn-pengaturan-switch-role') {
+      performLogout();
+      return;
+    }
+    if (target.id === 'btn-switch-to-login') {
+      state.loginRole = 'pemilik';
+      state.loginAkunId = '';
+      performLogout('Silakan masuk dengan akun Pemilik.');
+      return;
+    }
+    if (target.id === 'btn-apply-min-all') {
+      if (state.session?.role !== 'pemilik') return;
+      const defMin = Store.data.pengaturan.operasional.batasMinDefault;
+      if (confirm(`Terapkan batas minimum ${defMin} ke seluruh ${Store.data.stok.length} bahan baku?`)) {
+        Store.terapkanBatasMinDefaultKeSemua();
+        showToast(`Batas minimum seluruh bahan diubah ke ${defMin}.`, 'success');
+        render();
+      }
+      return;
+    }
+    if (target.dataset.disablePin) {
+      if (state.session?.role !== 'pemilik') return;
+      const r = target.dataset.disablePin;
+      Store.setRolePin(r, { nonaktifkan: true });
+      showToast(`PIN akses untuk peran ${getRoleLabel(r)} dinonaktifkan.`, 'info');
+      render();
+      return;
+    }
+    if (target.id === 'btn-tambah-akun') {
+      if (state.session?.role !== 'pemilik') return;
+      showAkunModal(null);
+      return;
+    }
+    if (target.dataset.editAkun) {
+      if (state.session?.role !== 'pemilik') return;
+      showAkunModal(target.dataset.editAkun);
+      return;
+    }
+    if (target.dataset.hapusAkun) {
+      if (state.session?.role !== 'pemilik') return;
+      const ak = (Store.data.akun || []).find((a) => a.id === Number(target.dataset.hapusAkun));
+      if (!ak) return;
+      if (confirm(`Hapus akun "${ak.nama}"?`)) {
+        try {
+          Store.hapusAkun(ak.id);
+          showToast(`Akun "${ak.nama}" dihapus.`, 'info');
+          render();
+        } catch (err) {
+          showToast(err.message, 'danger');
+        }
+      }
+      return;
+    }
+    if (target.id === 'btn-export-backup') {
+      const json = Store.exportBackupJson();
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `backup-kedai-ndrojos-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Backup JSON berhasil diunduh.', 'success');
+      return;
+    }
+    if (target.id === 'btn-pengaturan-reset-dummy') {
+      if (state.session?.role !== 'pemilik') return;
+      if (confirm('Reset seluruh data aplikasi ke kondisi dummy awal?')) {
+        Store.resetDummyData();
+        state.cart = [];
+        state.poItems = [];
+        showToast('Seluruh data berhasil direset ke kondisi dummy awal.', 'info');
+        render();
+      }
+      return;
+    }
     if (target.dataset.action === 'print-page') {
       window.print();
       return;
@@ -3659,6 +4701,35 @@ function bindGlobalEvents() {
         if (qtyInput && Number(qtyInput.value) === 0) qtyInput.value = 1;
         if (nilaiInput) nilaiInput.value = Math.round(qty * (bahan.hargaBeli || 0));
       }
+      return;
+    }
+    if (t.id === 'kem-wajib-login') {
+      if (state.session?.role !== 'pemilik') return;
+      Store.updatePengaturanSection('keamanan', { wajibLogin: t.checked });
+      showToast(
+        t.checked ? 'Halaman login diwajibkan saat membuka aplikasi.' : 'Login otomatis Pemilik diaktifkan.',
+        'info'
+      );
+      render();
+      return;
+    }
+    if (t.id === 'input-import-backup') {
+      const file = t.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          Store.importBackupJson(String(reader.result || ''));
+          state.cart = [];
+          state.poItems = [];
+          showToast('Data backup JSON berhasil dipulihkan!', 'success');
+          render();
+        } catch (err) {
+          showToast(err.message, 'danger');
+        }
+      };
+      reader.readAsText(file);
+      t.value = '';
     }
   });
 
@@ -3702,6 +4773,8 @@ function bindGlobalEvents() {
       return;
     }
 
+
+
     if (form.id === 'form-transaksi-manual') {
       if (!beginSubmit(form)) return;
       try {
@@ -3723,6 +4796,8 @@ function bindGlobalEvents() {
       return;
     }
 
+
+
     if (form.id === 'form-pengeluaran-ops') {
       if (!beginSubmit(form)) return;
       try {
@@ -3741,6 +4816,8 @@ function bindGlobalEvents() {
       return;
     }
 
+
+
     if (form.id === 'form-kerugian') {
       if (!beginSubmit(form)) return;
       try {
@@ -3753,6 +4830,125 @@ function bindGlobalEvents() {
         });
         endSubmit(form);
         showToast('Catatan kerugian berhasil disimpan.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-set-profil') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!beginSubmit(form)) return;
+      try {
+        Store.updatePengaturanSection('profil', {
+          namaKedai: document.getElementById('set-nama-kedai').value,
+          tagline: document.getElementById('set-tagline').value,
+          alamat: document.getElementById('set-alamat').value,
+          kontak: document.getElementById('set-kontak').value,
+          jamBuka: document.getElementById('set-jam').value,
+        });
+        endSubmit(form);
+        showToast('Profil kedai berhasil diperbarui.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-set-struk') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!beginSubmit(form)) return;
+      try {
+        Store.updatePengaturanSection('struk', {
+          headerCatatan: document.getElementById('set-struk-header').value,
+          footerCatatan: document.getElementById('set-struk-footer').value,
+          tampilkanKasir: document.getElementById('set-struk-kasir').checked,
+          tampilkanPelanggan: document.getElementById('set-struk-pelanggan').checked,
+          autoBukaStruk: document.getElementById('set-struk-auto').checked,
+        });
+        endSubmit(form);
+        showToast('Pengaturan struk & kasir berhasil disimpan.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-set-tampilan') {
+      if (!beginSubmit(form)) return;
+      try {
+        Store.updatePengaturanSection('operasional', {
+          modeTampilan: document.getElementById('set-mode-tampilan').value,
+          tampilkanTipsCuaca: document.getElementById('set-tampil-cuaca').checked,
+          peringatanStokToast: document.getElementById('set-toast-stok').checked,
+        });
+        endSubmit(form);
+        showToast('Preferensi tampilan berhasil disimpan.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-set-param') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!beginSubmit(form)) return;
+      try {
+        Store.updatePengaturanSection('operasional', {
+          saldoAwalKas: document.getElementById('set-saldo-awal').value,
+          batasMinDefault: document.getElementById('set-min-default').value,
+        });
+        endSubmit(form);
+        showToast('Parameter kas & stok berhasil diperbarui.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-set-akses') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!beginSubmit(form)) return;
+      try {
+        Store.updatePengaturanSection('aksesKaryawan', {
+          izinkanScm: document.getElementById('aks-scm').checked,
+          izinkanKeuangan: document.getElementById('aks-keuangan').checked,
+          izinkanLaporan: document.getElementById('aks-laporan').checked,
+          izinkanLihatLabaDashboard: document.getElementById('aks-laba').checked,
+          izinkanEditMenu: document.getElementById('aks-menu').checked,
+          izinkanHapusStok: document.getElementById('aks-stok').checked,
+        });
+        endSubmit(form);
+        showToast('Hak akses Karyawan berhasil diperbarui.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-pin-pemilik' || form.id === 'form-pin-karyawan') {
+      if (state.session?.role !== 'pemilik') return;
+      if (!beginSubmit(form)) return;
+      const targetRole = form.id === 'form-pin-pemilik' ? 'pemilik' : 'karyawan';
+      try {
+        Store.setRolePin(targetRole, {
+          pinBaru: document.getElementById(`pin-${targetRole}-1`).value,
+          konfirmasiPin: document.getElementById(`pin-${targetRole}-2`).value,
+        });
+        endSubmit(form);
+        showToast(`PIN akses ${getRoleLabel(targetRole)} berhasil disimpan di browser ini.`, 'success');
         render();
       } catch (err) {
         endSubmit(form);
@@ -3921,6 +5117,8 @@ function bindGlobalEvents() {
       return;
     }
 
+
+
     if (form.id === 'form-pemakaian-produksi') {
       if (!beginSubmit(form)) return;
       try {
@@ -3940,6 +5138,8 @@ function bindGlobalEvents() {
       return;
     }
 
+
+
     if (form.id === 'form-stock-opname') {
       if (!beginSubmit(form)) return;
       try {
@@ -3958,6 +5158,8 @@ function bindGlobalEvents() {
       }
       return;
     }
+
+
 
     if (form.id === 'form-batal-pesanan') {
       if (!beginSubmit(form)) return;
@@ -3982,6 +5184,8 @@ function bindGlobalEvents() {
       }
       return;
     }
+
+
 
     if (form.id === 'form-pemasok') {
       try {
@@ -4023,6 +5227,29 @@ function bindGlobalEvents() {
       } catch (err) {
         showToast(err.message, 'danger');
       }
+      return;
+    }
+
+    if (form.id === 'form-akun-item') {
+      if (!beginSubmit(form)) return;
+      try {
+        const ak = Store.simpanAkun({
+          id: form.dataset.akunId ? Number(form.dataset.akunId) : null,
+          nama: document.getElementById('ak-nama').value,
+          role: document.getElementById('ak-role').value,
+          username: document.getElementById('ak-username').value,
+          jabatan: document.getElementById('ak-jabatan').value,
+          shift: document.getElementById('ak-shift').value,
+          aktif: document.getElementById('ak-aktif').checked,
+        });
+        endSubmit(form);
+        closeModal();
+        showToast(`Akun "${ak.nama}" (${getRoleLabel(ak.role)}) berhasil disimpan.`, 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
     }
   });
 }
@@ -4043,8 +5270,21 @@ function startClock() {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 Store.load();
+state.session = Store.getSession();
+if (!state.session && Store.data?.pengaturan?.keamanan?.wajibLogin === false) {
+  const defaultPemilik = (Store.data.akun || []).find((a) => a.role === 'pemilik' && a.aktif);
+  state.session = Store.login({
+    role: 'pemilik',
+    akunId: defaultPemilik ? defaultPemilik.id : 'manual',
+  });
+}
+bindLoginEvents();
 bindGlobalEvents();
 startClock();
-render();
+if (state.session) {
+  setView('dashboard');
+} else {
+  render();
+}
 fetchRealtimeWeather();
 setInterval(fetchRealtimeWeather, 15 * 60 * 1000);

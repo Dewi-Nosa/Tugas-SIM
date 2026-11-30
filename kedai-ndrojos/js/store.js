@@ -1,6 +1,30 @@
-import { STORAGE_KEY, PEMASOK_SEED, createInitialDatabase } from './data.js';
+import {
+  STORAGE_KEY,
+  SESSION_STORAGE_KEY,
+  PEMASOK_SEED,
+  AKUN_SEED,
+  createDefaultPengaturan,
+  createInitialDatabase,
+} from './data.js';
 
 export const roundQty = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/** Hash lokal sederhana untuk PIN yang diatur pengguna di browser (bukan rahasia di kode). */
+export function hashPinLocal(pin) {
+  const clean = String(pin ?? '').trim();
+  if (!clean) return '';
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const input = `ndrojos-local-v1:${clean}`;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
 
 /** Status stok tunggal agar badge & notifikasi selalu konsisten. */
 export function getStatusStok(jumlah, minStok) {
@@ -131,6 +155,43 @@ class KedaiStore {
     if (typeof this.data.meta.saldoAwalKas !== 'number') {
       // Modal awal dummy agar saldo kas tidak negatif saat pertama kali dipakai.
       this.data.meta.saldoAwalKas = 500000;
+    }
+
+    const defSet = createDefaultPengaturan();
+    const curSet = this.data.pengaturan && typeof this.data.pengaturan === 'object' ? this.data.pengaturan : {};
+    this.data.pengaturan = {
+      profil: {
+        ...defSet.profil,
+        ...(curSet.profil || {}),
+        namaKedai: (curSet.profil?.namaKedai || this.data.meta.namaKedai || defSet.profil.namaKedai).trim(),
+      },
+      struk: { ...defSet.struk, ...(curSet.struk || {}) },
+      operasional: {
+        ...defSet.operasional,
+        ...(curSet.operasional || {}),
+        saldoAwalKas:
+          typeof curSet.operasional?.saldoAwalKas === 'number'
+            ? curSet.operasional.saldoAwalKas
+            : this.data.meta.saldoAwalKas,
+      },
+      aksesKaryawan: { ...defSet.aksesKaryawan, ...(curSet.aksesKaryawan || {}) },
+      keamanan: { ...defSet.keamanan, ...(curSet.keamanan || {}) },
+    };
+    this.data.meta.namaKedai = this.data.pengaturan.profil.namaKedai;
+    this.data.meta.saldoAwalKas = this.data.pengaturan.operasional.saldoAwalKas;
+
+    if (!Array.isArray(this.data.akun) || this.data.akun.length === 0) {
+      this.data.akun = JSON.parse(JSON.stringify(AKUN_SEED));
+    } else {
+      this.data.akun = this.data.akun.map((a, idx) => ({
+        id: Number(a.id) || idx + 1,
+        nama: (a.nama || `Pengguna ${idx + 1}`).trim(),
+        username: (a.username || `user${idx + 1}`).trim().toLowerCase(),
+        role: a.role === 'pemilik' ? 'pemilik' : 'karyawan',
+        jabatan: (a.jabatan || (a.role === 'pemilik' ? 'Pemilik Usaha' : 'Staf Operasional')).trim(),
+        shift: (a.shift || 'Reguler').trim(),
+        aktif: typeof a.aktif === 'boolean' ? a.aktif : true,
+      }));
     }
     this.data.menu = (this.data.menu || []).map((m) => ({
       ...m,
@@ -636,6 +697,8 @@ class KedaiStore {
     modeBayar = 'lunas',
     metodeBayar = 'tunai',
     uangDiterima = 0,
+    petugasNama = '',
+    petugasRole = '',
   }) {
     if (!Array.isArray(items) || items.length === 0) {
       throw new Error('Keranjang pesanan masih kosong.');
@@ -711,6 +774,8 @@ class KedaiStore {
       statusBayar,
       metodeBayar: metodeFinal,
       stokDipotong: false,
+      petugasNama: (petugasNama || '').trim(),
+      petugasRole: (petugasRole || '').trim(),
     };
 
     this.data.transaksi.unshift(trx);
@@ -1732,6 +1797,331 @@ class KedaiStore {
 
     this.save();
     return record;
+  }
+
+  // ── Autentikasi, Sesi & Hak Akses (Karyawan & Pemilik) ─────────────────────
+
+  getSession() {
+    try {
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !['pemilik', 'karyawan'].includes(parsed.role)) return null;
+      if (parsed.akunId) {
+        const akun = (this.data.akun || []).find((a) => a.id === Number(parsed.akunId));
+        if (akun && !akun.aktif) return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  saveSession(session) {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    return session;
+  }
+
+  clearSession() {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+  }
+
+  hasPin(role) {
+    const kem = this.data?.pengaturan?.keamanan || {};
+    return role === 'pemilik' ? Boolean(kem.pinPemilikHash) : Boolean(kem.pinKaryawanHash);
+  }
+
+  login({ role = 'karyawan', akunId = '', namaManual = '', shiftManual = '', pin = '' }) {
+    const cleanRole = role === 'pemilik' ? 'pemilik' : 'karyawan';
+    if (this.hasPin(cleanRole)) {
+      const expected =
+        cleanRole === 'pemilik'
+          ? this.data.pengaturan.keamanan.pinPemilikHash
+          : this.data.pengaturan.keamanan.pinKaryawanHash;
+      if (!String(pin || '').trim()) {
+        throw new Error(`Masukkan PIN akses untuk peran ${cleanRole === 'pemilik' ? 'Pemilik' : 'Karyawan'}.`);
+      }
+      if (hashPinLocal(pin) !== expected) {
+        throw new Error('PIN akses tidak sesuai. Silakan periksa kembali.');
+      }
+    }
+
+    let chosen = null;
+    if (akunId && String(akunId) !== 'manual') {
+      chosen = (this.data.akun || []).find(
+        (a) => a.id === Number(akunId) && a.role === cleanRole && a.aktif
+      );
+      if (!chosen) {
+        throw new Error('Akun yang dipilih tidak aktif atau tidak ditemukan.');
+      }
+    }
+
+    const nama = chosen
+      ? chosen.nama
+      : (namaManual || '').trim() ||
+        (cleanRole === 'pemilik' ? 'Pemilik Kedai (Demo)' : 'Karyawan Operasional (Demo)');
+    const jabatan = chosen
+      ? chosen.jabatan
+      : cleanRole === 'pemilik'
+        ? 'Pemilik Usaha'
+        : 'Kasir & Operasional';
+    const shift = chosen ? chosen.shift : (shiftManual || '').trim() || 'Reguler';
+
+    const session = {
+      akunId: chosen ? chosen.id : 0,
+      username: chosen ? chosen.username : cleanRole,
+      nama,
+      role: cleanRole,
+      jabatan,
+      shift,
+      loginAt: new Date().toISOString(),
+    };
+    return this.saveSession(session);
+  }
+
+  canAccessView(role, viewName) {
+    if (role === 'pemilik') return true;
+    const akses = this.data?.pengaturan?.aksesKaryawan || {};
+    if (['dashboard', 'kasir', 'utang', 'dapur', 'stok', 'pengaturan'].includes(viewName)) {
+      return true;
+    }
+    if (viewName === 'scm') return Boolean(akses.izinkanScm);
+    if (viewName === 'keuangan') return Boolean(akses.izinkanKeuangan);
+    if (viewName === 'laporan') return Boolean(akses.izinkanLaporan);
+    return false;
+  }
+
+  getPermissionsForRole(role) {
+    if (role === 'pemilik') {
+      return {
+        isPemilik: true,
+        scm: true,
+        keuangan: true,
+        laporan: true,
+        editMenu: true,
+        hapusStok: true,
+        lihatLabaDashboard: true,
+        kelolaPengaturan: true,
+      };
+    }
+    const akses = this.data?.pengaturan?.aksesKaryawan || {};
+    return {
+      isPemilik: false,
+      scm: Boolean(akses.izinkanScm),
+      keuangan: Boolean(akses.izinkanKeuangan),
+      laporan: Boolean(akses.izinkanLaporan),
+      editMenu: Boolean(akses.izinkanEditMenu),
+      hapusStok: Boolean(akses.izinkanHapusStok),
+      lihatLabaDashboard: Boolean(akses.izinkanLihatLabaDashboard),
+      kelolaPengaturan: false,
+    };
+  }
+
+  // ── Pengaturan Sistem & Akun ───────────────────────────────────────────────
+
+  updatePengaturanSection(section, updates) {
+    if (!['profil', 'struk', 'operasional', 'aksesKaryawan', 'keamanan'].includes(section)) {
+      throw new Error('Bagian pengaturan tidak dikenali.');
+    }
+
+    if (section === 'profil') {
+      const namaKedai = String(updates.namaKedai ?? '').trim();
+      if (!namaKedai) throw new Error('Nama kedai wajib diisi.');
+      this.data.pengaturan.profil = {
+        ...this.data.pengaturan.profil,
+        namaKedai,
+        tagline: String(updates.tagline ?? '').trim() || 'Sistem Operasional Terintegrasi',
+        alamat: String(updates.alamat ?? '').trim() || '-',
+        kontak: String(updates.kontak ?? '').trim() || '-',
+        jamBuka: String(updates.jamBuka ?? '').trim() || '09:00 – 21:00 WIB',
+      };
+      this.data.meta.namaKedai = namaKedai;
+    } else if (section === 'struk') {
+      this.data.pengaturan.struk = {
+        ...this.data.pengaturan.struk,
+        headerCatatan: String(updates.headerCatatan ?? '').trim() || 'Struk Transaksi Operasional',
+        footerCatatan: String(updates.footerCatatan ?? '').trim() || 'Terima kasih!',
+        tampilkanKasir: Boolean(updates.tampilkanKasir),
+        tampilkanPelanggan: Boolean(updates.tampilkanPelanggan),
+        autoBukaStruk: Boolean(updates.autoBukaStruk),
+      };
+    } else if (section === 'operasional') {
+      const saldoRaw = updates.saldoAwalKas;
+      const saldoAwal = Number(saldoRaw);
+      if (saldoRaw !== undefined && (!Number.isFinite(saldoAwal) || saldoAwal < 0)) {
+        throw new Error('Saldo awal kas harus berupa angka 0 atau lebih.');
+      }
+      const minRaw = updates.batasMinDefault;
+      const minDef = Number(minRaw);
+      if (minRaw !== undefined && (!Number.isFinite(minDef) || minDef < 0)) {
+        throw new Error('Batas minimum stok default tidak boleh negatif.');
+      }
+      this.data.pengaturan.operasional = {
+        ...this.data.pengaturan.operasional,
+        saldoAwalKas:
+          saldoRaw !== undefined ? Math.round(saldoAwal) : this.data.pengaturan.operasional.saldoAwalKas,
+        batasMinDefault:
+          minRaw !== undefined ? roundQty(minDef) : this.data.pengaturan.operasional.batasMinDefault,
+        peringatanStokToast:
+          updates.peringatanStokToast !== undefined
+            ? Boolean(updates.peringatanStokToast)
+            : this.data.pengaturan.operasional.peringatanStokToast,
+        tampilkanTipsCuaca:
+          updates.tampilkanTipsCuaca !== undefined
+            ? Boolean(updates.tampilkanTipsCuaca)
+            : this.data.pengaturan.operasional.tampilkanTipsCuaca,
+        modeTampilan: ['nyaman', 'padat'].includes(updates.modeTampilan)
+          ? updates.modeTampilan
+          : this.data.pengaturan.operasional.modeTampilan,
+      };
+      this.data.meta.saldoAwalKas = this.data.pengaturan.operasional.saldoAwalKas;
+    } else if (section === 'aksesKaryawan') {
+      this.data.pengaturan.aksesKaryawan = {
+        izinkanScm: Boolean(updates.izinkanScm),
+        izinkanKeuangan: Boolean(updates.izinkanKeuangan),
+        izinkanLaporan: Boolean(updates.izinkanLaporan),
+        izinkanEditMenu: Boolean(updates.izinkanEditMenu),
+        izinkanHapusStok: Boolean(updates.izinkanHapusStok),
+        izinkanLihatLabaDashboard: Boolean(updates.izinkanLihatLabaDashboard),
+      };
+    } else if (section === 'keamanan') {
+      this.data.pengaturan.keamanan = {
+        ...this.data.pengaturan.keamanan,
+        wajibLogin: Boolean(updates.wajibLogin),
+      };
+    }
+
+    this.save();
+    return this.data.pengaturan;
+  }
+
+  terapkanBatasMinDefaultKeSemua() {
+    const defMin = roundQty(this.data.pengaturan?.operasional?.batasMinDefault ?? 3);
+    this.data.stok.forEach((s) => {
+      s.minStok = defMin;
+    });
+    this.save();
+    return defMin;
+  }
+
+  setRolePin(role, { pinBaru = '', konfirmasiPin = '', nonaktifkan = false }) {
+    const cleanRole = role === 'pemilik' ? 'pemilik' : 'karyawan';
+    const key = cleanRole === 'pemilik' ? 'pinPemilikHash' : 'pinKaryawanHash';
+
+    if (nonaktifkan) {
+      this.data.pengaturan.keamanan[key] = '';
+      this.save();
+      return { role: cleanRole, aktif: false };
+    }
+
+    const p1 = String(pinBaru || '').trim();
+    const p2 = String(konfirmasiPin || '').trim();
+    if (p1.length < 4 || p1.length > 12) {
+      throw new Error('PIN akses harus terdiri dari 4 sampai 12 karakter.');
+    }
+    if (p1 !== p2) {
+      throw new Error('Konfirmasi PIN tidak cocok.');
+    }
+
+    this.data.pengaturan.keamanan[key] = hashPinLocal(p1);
+    this.save();
+    return { role: cleanRole, aktif: true };
+  }
+
+  simpanAkun({ id = null, nama, username = '', role = 'karyawan', jabatan = '', shift = '', aktif = true }) {
+    const namaBersih = String(nama || '').trim();
+    if (!namaBersih) throw new Error('Nama akun wajib diisi.');
+
+    const cleanRole = role === 'pemilik' ? 'pemilik' : 'karyawan';
+    const userBersih =
+      String(username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') ||
+      namaBersih.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 18);
+    const jabBersih =
+      String(jabatan || '').trim() || (cleanRole === 'pemilik' ? 'Pemilik Usaha' : 'Staf Operasional');
+    const shiftBersih = String(shift || '').trim() || 'Reguler';
+    const statusAktif = Boolean(aktif);
+
+    if (id) {
+      const target = this.data.akun.find((a) => a.id === Number(id));
+      if (!target) throw new Error('Akun tidak ditemukan.');
+
+      const akanNonaktifPemilik = target.role === 'pemilik' && (cleanRole !== 'pemilik' || !statusAktif);
+      if (akanNonaktifPemilik) {
+        const pemilikAktifLain = this.data.akun.filter(
+          (a) => a.id !== target.id && a.role === 'pemilik' && a.aktif
+        );
+        if (pemilikAktifLain.length === 0) {
+          throw new Error('Minimal harus ada 1 akun Pemilik yang aktif.');
+        }
+      }
+
+      target.nama = namaBersih;
+      target.username = userBersih;
+      target.role = cleanRole;
+      target.jabatan = jabBersih;
+      target.shift = shiftBersih;
+      target.aktif = statusAktif;
+      this.save();
+      return target;
+    }
+
+    const created = {
+      id: nextId(this.data.akun),
+      nama: namaBersih,
+      username: userBersih,
+      role: cleanRole,
+      jabatan: jabBersih,
+      shift: shiftBersih,
+      aktif: statusAktif,
+    };
+    this.data.akun.push(created);
+    this.save();
+    return created;
+  }
+
+  hapusAkun(id) {
+    const target = this.data.akun.find((a) => a.id === Number(id));
+    if (!target) throw new Error('Akun tidak ditemukan.');
+    if (target.role === 'pemilik') {
+      const pemilikAktifLain = this.data.akun.filter(
+        (a) => a.id !== target.id && a.role === 'pemilik' && a.aktif
+      );
+      if (pemilikAktifLain.length === 0) {
+        throw new Error('Akun Pemilik terakhir tidak dapat dihapus.');
+      }
+    }
+    this.data.akun = this.data.akun.filter((a) => a.id !== Number(id));
+    this.save();
+    return target;
+  }
+
+  exportBackupJson() {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        app: 'Kedai Ndrojos SIM',
+        data: this.data,
+      },
+      null,
+      2
+    );
+  }
+
+  importBackupJson(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      throw new Error('File backup bukan format JSON yang valid.');
+    }
+    const payload = parsed && parsed.data ? parsed.data : parsed;
+    if (!payload || !Array.isArray(payload.menu) || !Array.isArray(payload.stok)) {
+      throw new Error('Struktur data backup tidak sesuai dengan skema Kedai Ndrojos.');
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    this.load();
+    this.save();
+    return this.data;
   }
 }
 

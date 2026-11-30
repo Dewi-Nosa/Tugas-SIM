@@ -10,7 +10,10 @@
   <link rel="stylesheet" href="./css/style.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Halaman Login (Karyawan & Pemilik) -->
+  <section class="login-screen hidden" id="login-screen" aria-label="Halaman Login Kedai Ndrojos"></section>
+
+  <div class="app-shell" id="app-shell">
     <!-- Sidebar Navigasi (Desktop) & Drawer (Mobile) -->
     <aside class="sidebar" id="sidebar" aria-label="Navigasi Utama">
       <div class="brand">
@@ -22,7 +25,7 @@
           </svg>
         </div>
         <div class="brand-text">
-          <div class="brand-title">Kedai Ndrojos</div>
+          <div class="brand-title" id="sidebar-brand-title">Kedai Ndrojos</div>
         </div>
         <button class="icon-btn mobile-only" id="btn-close-sidebar" aria-label="Tutup Menu">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
@@ -83,10 +86,21 @@
           </span>
           <span>Laporan</span>
         </button>
+        <button class="nav-item" data-view="pengaturan">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+          <span>Pengaturan</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
+        <div class="sidebar-user-card" id="sidebar-user-card"></div>
         <div class="dummy-pill"><span class="status-dot"></span>Mode Data Simulasi</div>
+        <button class="btn btn-outline btn-sm btn-full" id="btn-logout">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+          <span>Keluar / Ganti Akun</span>
+        </button>
         <button class="btn btn-outline btn-sm btn-full" id="btn-reset-data">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
           <span>Reset Data Dummy</span>
@@ -127,6 +141,13 @@
             </span>
             <span id="live-clock">--:--</span>
           </div>
+          <button class="topbar-chip topbar-user-chip" id="topbar-user-btn" data-view="pengaturan" title="Akun Aktif &amp; Pengaturan">
+            <span class="chip-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </span>
+            <span id="topbar-user-label">Akun</span>
+            <span class="role-pill" id="topbar-role-badge">Role</span>
+          </button>
           <div class="notif-dropdown-wrap">
             <button class="notif-icon-btn" id="topbar-notif-btn" aria-label="Notifikasi" title="Notifikasi">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -166,6 +187,9 @@
     </button>
     <button class="mbn-item" data-view="keuangan" aria-label="Keuangan" title="Keuangan">
       <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>
+    </button>
+    <button class="mbn-item" data-view="pengaturan" aria-label="Pengaturan" title="Pengaturan">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
     </button>
   </nav>
 

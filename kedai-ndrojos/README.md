@@ -15,15 +15,17 @@ python -m http.server 8123
 
 ## 🧩 Modul & Integrasi Data (Single Source of Truth)
 
-Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiNdrojosSimV1'` di `localStorage`) dengan **data dummy**:
+Seluruh modul membaca dan menulis ke satu store terpusat (`STORAGE_KEY = 'kedaiNdrojosSimV1'` di `localStorage`) dengan **data dummy**, serta sesi login tersimpan lokal di `SESSION_STORAGE_KEY = 'kedaiNdrojosSessionV1'`:
 
-1. **Dashboard** — Ringkasan pemasukan hari ini, laba/rugi bersih total, antrean dapur aktif, kasbon belum lunas, grafik 7 hari, dan peringatan stok minimum.
-2. **Kasir & Pesanan (`FR-01` & CRM)** — Katalog 49 menu sesuai struktur & harga yang disepakati, perhitungan total & kembalian otomatis, opsi *Bayar Langsung*, *Kirim ke Dapur Dulu (Bayar Nanti)*, atau *Catat Kasbon*, serta cetak struk.
+0. **Halaman Login (Karyawan & Pemilik)** — Pemilih peran **Karyawan** (Kasir / Dapur / Operasional) dan **Pemilik** (akses penuh), pemilihan akun simulasi atau input nama manual, pembatasan modul sesuai peran, serta dukungan PIN akses lokal opsional (tanpa credential hardcode di kode sumber).
+1. **Dashboard** — Ringkasan pemasukan hari ini, laba/rugi bersih total (khusus Pemilik atau bila diizinkan), antrean dapur aktif, kasbon belum lunas, grafik 7 hari, dan peringatan stok minimum.
+2. **Kasir & Pesanan (`FR-01` & CRM)** — Katalog 49 menu sesuai struktur & harga yang disepakati, perhitungan total & kembalian otomatis, opsi *Bayar Langsung*, *Kirim ke Dapur Dulu (Bayar Nanti)*, atau *Catat Kasbon*, serta cetak struk sesuai profil kedai.
 3. **Antrean Dapur (`FR-01.3`)** — Papan status (`Antrean Baru` → `Sedang Disiapkan` → `Siap Disajikan` → `Selesai`) agar tidak ada pesanan yang terlewat saat ramai.
 4. **Stok & Stock Opname (`FR-02`, `FR-03`)** — Pemakaian bahan otomatis saat pesanan masuk dapur, catat pemakaian produksi manual, stock opname berkala, edit batas minimum, notifikasi stok menipis, dan riwayat mutasi stok.
 5. **Supplier & Pembelian (`FR-04`, `FR-05` — SCM)** — Akses cepat dari topbar, dashboard, bottom bar HP, dan halaman stok; **Suggestion Supplier Otomatis** berdasarkan stok menipis, harga termurah, layanan antar, dan rating; direktori kontak PIC & nomor dummy dengan tombol salin dan template pesan order otomatis; perbandingan harga antar-supplier; serta pencatatan pembelian yang otomatis menambah stok dan mencatat pengeluaran.
 6. **Keuangan & Kasbon (`FR-06` & CRM)** — Buku arus kas terpadu (pemasukan otomatis dari kasir & pelunasan kasbon, pengeluaran kulakan & operasional), pencatatan kerugian, serta pengelolaan utang & riwayat pelanggan.
 7. **Laporan Terintegrasi (`FR-07`)** — Disajikan dalam beberapa *section* yang simpel dan mudah diakses (**Laba Rugi & Arus Kas**, **Penjualan & Menu**, **Persediaan & Pembelian**, **Utang Pelanggan**, dan **Semua Section**) lengkap dengan **diagram garis** tren arus kas & penjualan, ringkasan per kategori, filter periode, cetak laporan, serta ekspor CSV.
+8. **Pengaturan Sistem & Akun** — Pengaturan identitas kedai & struk, preferensi tampilan & parameter kas/stok, kontrol hak akses karyawan per modul, kelola akun pengguna dummy & PIN lokal per peran, serta ekspor/impor backup JSON dan reset data simulasi.
 
 ## 📂 Struktur Berkas
 
