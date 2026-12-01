@@ -141,6 +141,62 @@ function isInPeriod(iso, periode) {
   return true;
 }
 
+/**
+ * Klasifikasi entri arus kas yang boleh dikoreksi/dibatalkan dari modul Keuangan.
+ * Entri otomatis dari Kasir, Utang, atau Supplier sengaja tidak termasuk karena
+ * harus dikoreksi lewat modul asalnya (refund/transaksi/pembelian).
+ */
+function klasifikasiEntriKeuangan(entry) {
+  if (!entry) return null;
+  const kategori = String(entry.kategori || '').trim();
+  const refId = String(entry.refId || '').trim();
+  const jenisInput = String(entry.jenisInput || '').trim();
+
+  if (jenisInput === 'refund' || kategori === 'Refund Transaksi') {
+    return { key: 'refund', label: 'Refund Transaksi' };
+  }
+  if (
+    jenisInput === 'manual' ||
+    kategori === 'Pemasukan Manual' ||
+    kategori === 'Pengeluaran Manual' ||
+    refId.startsWith('MAN-')
+  ) {
+    return { key: 'manual', label: 'Transaksi Manual' };
+  }
+  if (
+    jenisInput === 'operasional' ||
+    kategori === 'Biaya Operasional' ||
+    refId.startsWith('OPS-')
+  ) {
+    return { key: 'operasional', label: 'Pengeluaran Operasional' };
+  }
+  return null;
+}
+
+/** Nominal keuangan harus bilangan bulat positif yang wajar. */
+function bacaNominalKeuangan(value, label) {
+  const raw = String(value ?? '').trim();
+  if (!raw) throw new Error(`${label} wajib diisi.`);
+  const angka = Number(raw);
+  if (!Number.isFinite(angka) || angka <= 0) {
+    throw new Error(`${label} harus berupa angka lebih dari 0.`);
+  }
+  const bulat = Math.round(angka);
+  if (bulat <= 0) throw new Error(`${label} harus lebih dari Rp0.`);
+  if (bulat > 1_000_000_000_000) {
+    throw new Error(`${label} terlalu besar. Periksa kembali nominal yang diketik.`);
+  }
+  return bulat;
+}
+
+function validasiAlasanKeuangan(value, aksi) {
+  const alasan = String(value ?? '').trim();
+  if (alasan.length < 5) {
+    throw new Error(`Alasan ${aksi} wajib diisi dengan jelas (minimal 5 karakter).`);
+  }
+  return alasan;
+}
+
 /** Cek apakah sumber gambar QRIS berupa Data URL (PNG/JPG/WebP) atau URL HTTP(S). */
 function isValidQrisImageSource(value) {
   const clean = String(value ?? '').trim();
@@ -399,11 +455,15 @@ class KedaiStore {
         daftarHarga: Array.isArray(p.daftarHarga) ? p.daftarHarga : [],
       };
     });
-    this.data.arusKas = (this.data.arusKas || []).map((a) => ({
-      ...a,
-      tipe: a.tipe === 'pemasukan' ? 'pemasukan' : 'pengeluaran',
-      jumlah: Math.max(0, Math.round(Number(a.jumlah) || 0)),
-    }));
+    this.data.arusKas = (this.data.arusKas || []).map((a) => {
+      const jenis = klasifikasiEntriKeuangan(a);
+      return {
+        ...a,
+        tipe: a.tipe === 'pemasukan' ? 'pemasukan' : 'pengeluaran',
+        jumlah: Math.max(0, Math.round(Number(a.jumlah) || 0)),
+        jenisInput: a.jenisInput || jenis?.key || '',
+      };
+    });
 
     bersihkanTeksAplikasi(this.data);
     const normalized = this.data;
@@ -665,6 +725,23 @@ class KedaiStore {
       })
       .filter((x) => x.sisa > 0)
       .sort((a, b) => new Date(b.trx.tanggal).getTime() - new Date(a.trx.tanggal).getTime());
+  }
+
+  /** Entri kas manual/operasional/refund yang aman dikoreksi atau dibatalkan. */
+  getEntriKasBisaDikoreksi() {
+    return this.data.arusKas
+      .map((entry) => {
+        const jenis = klasifikasiEntriKeuangan(entry);
+        return jenis ? { entry, jenis: jenis.key, label: jenis.label } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => new Date(b.entry.tanggal).getTime() - new Date(a.entry.tanggal).getTime());
+  }
+
+  /** Riwayat audit koreksi/pembatalan keuangan, terbaru lebih dulu. */
+  getAuditKeuangan(limit = 8) {
+    const list = Array.isArray(this.data.auditKeuangan) ? this.data.auditKeuangan : [];
+    return list.slice(0, Math.max(1, Math.round(Number(limit) || 8)));
   }
 
   getPelangganList() {
@@ -2142,8 +2219,7 @@ class KedaiStore {
     const trx = this.data.transaksi.find((t) => t.id === Number(trxId));
     if (!trx) throw new Error('Transaksi untuk refund tidak ditemukan.');
 
-    const alasanClean = (alasan || '').trim();
-    if (!alasanClean) throw new Error('Alasan refund wajib diisi.');
+    const alasanClean = validasiAlasanKeuangan(alasan, 'refund');
 
     const rawNominal = String(nominal ?? '').trim();
     if (!rawNominal) throw new Error('Nominal refund wajib diisi.');
@@ -2177,19 +2253,27 @@ class KedaiStore {
     }
 
     const tanggal = new Date().toISOString();
+    const entryId = nextId(this.data.arusKas);
     const entry = {
-      id: nextId(this.data.arusKas),
+      id: entryId,
       tanggal,
       tipe: 'pengeluaran',
       kategori: 'Refund Transaksi',
       deskripsi: `Refund ${trx.kode} — ${alasanClean}`,
       jumlah: nilai,
       refId: trx.kode,
+      jenisInput: 'refund',
     };
     this.data.arusKas.unshift(entry);
     trx.refundTotal = sudahRefund + nilai;
     trx.refundRiwayat = Array.isArray(trx.refundRiwayat) ? trx.refundRiwayat : [];
-    trx.refundRiwayat.push({ tanggal, jumlah: nilai, alasan: alasanClean });
+    trx.refundRiwayat.push({
+      entryId,
+      tanggal,
+      jumlah: nilai,
+      alasan: alasanClean,
+      dibatalkan: false,
+    });
     trx.statusRefund = trx.refundTotal >= danaMasuk ? 'penuh' : 'sebagian';
 
     this.save();
@@ -2231,6 +2315,7 @@ class KedaiStore {
       deskripsi: ket,
       jumlah: nilai,
       refId: `MAN-${Date.now().toString().slice(-6)}`,
+      jenisInput: 'manual',
     };
     this.data.arusKas.unshift(entry);
     this.save();
@@ -2263,6 +2348,7 @@ class KedaiStore {
       deskripsi: keterangan ? `${deskripsi} (${keterangan.trim()})` : deskripsi,
       jumlah: nilai,
       refId: `OPS-${Date.now().toString().slice(-4)}`,
+      jenisInput: 'operasional',
     };
     this.data.arusKas.unshift(entry);
     this.save();
@@ -2323,7 +2409,7 @@ class KedaiStore {
       const sebelum = roundQty(bahan.jumlah);
       const sesudah = roundQty(sebelum - jumlahRusak);
       bahan.jumlah = sesudah;
-      this.data.mutasiStok.unshift({
+      const mutasi = {
         id: nextId(this.data.mutasiStok),
         tanggal,
         bahanId: bahan.id,
@@ -2333,7 +2419,10 @@ class KedaiStore {
         stokSebelum: sebelum,
         stokSesudah: sesudah,
         keterangan: record.keterangan,
-      });
+        refKerugianId: record.id,
+      };
+      this.data.mutasiStok.unshift(mutasi);
+      record.mutasiId = mutasi.id;
     }
 
     this.save();
@@ -2381,6 +2470,355 @@ class KedaiStore {
     this.data.kerugian.splice(idx, 1);
     this.save();
     return k;
+  }
+
+  // ── Koreksi / Pembatalan entri Keuangan (audit + rollback penuh) ────────────
+
+  _snapshotKeuangan() {
+    return JSON.stringify(this.data);
+  }
+
+  _pulihkanSnapshotKeuangan(snapshot) {
+    if (!snapshot) return;
+    try {
+      this.data = JSON.parse(snapshot);
+      this._emit();
+    } catch {
+      /* biarkan kondisi yang sudah dipulihkan oleh save() */
+    }
+  }
+
+  _denganRollbackKeuangan(fn) {
+    const snapshot = this._snapshotKeuangan();
+    try {
+      return fn();
+    } catch (err) {
+      this._pulihkanSnapshotKeuangan(snapshot);
+      throw err;
+    }
+  }
+
+  _catatAuditKeuangan({ aksi, jenis = '', refId = '', ringkasan = '', alasan = '', sebelum = null, sesudah = null }) {
+    if (!Array.isArray(this.data.auditKeuangan)) this.data.auditKeuangan = [];
+    this.data.auditKeuangan.unshift({
+      id: nextId(this.data.auditKeuangan),
+      tanggal: new Date().toISOString(),
+      aksi,
+      jenis,
+      refId,
+      ringkasan,
+      alasan,
+      sebelum,
+      sesudah,
+    });
+    if (this.data.auditKeuangan.length > 200) {
+      this.data.auditKeuangan.length = 200;
+    }
+  }
+
+  _sinkronRefundTransaksi(trx) {
+    if (!trx || !trx.kode) return;
+    const totalRefund = this.data.arusKas
+      .filter(
+        (a) =>
+          a.tipe === 'pengeluaran' &&
+          a.kategori === 'Refund Transaksi' &&
+          a.refId === trx.kode
+      )
+      .reduce((sum, a) => sum + Math.max(0, Math.round(Number(a.jumlah) || 0)), 0);
+    const danaMasuk = this._danaMasukTransaksi(trx);
+    trx.refundTotal = totalRefund;
+    trx.statusRefund =
+      totalRefund <= 0 ? 'tidak_ada' : totalRefund >= danaMasuk ? 'penuh' : 'sebagian';
+  }
+
+  _riwayatRefundUntukEntri(trx, entry, nominalLama = entry.jumlah) {
+    if (!trx || !Array.isArray(trx.refundRiwayat)) return null;
+    return (
+      trx.refundRiwayat.find((h) => Number(h.entryId) === Number(entry.id)) ||
+      trx.refundRiwayat.find(
+        (h) =>
+          !h.dibatalkan &&
+          Number(h.jumlah) === Number(nominalLama) &&
+          h.tanggal === entry.tanggal
+      ) ||
+      null
+    );
+  }
+
+  /**
+   * Koreksi nominal/keterangan entri manual, operasional, atau refund.
+   * Saldo kas dan total pemasukan/pengeluaran dihitung ulang dari data yang sama.
+   */
+  koreksiEntriKas({ id, nominal, keterangan = '', alasan = '' }) {
+    const entry = this.data.arusKas.find((a) => a.id === Number(id));
+    if (!entry) throw new Error('Entri keuangan tidak ditemukan.');
+
+    const jenis = klasifikasiEntriKeuangan(entry);
+    if (!jenis) {
+      throw new Error(
+        'Entri otomatis dari Kasir/Utang/Supplier tidak dapat dikoreksi di sini. Gunakan Refund Transaksi atau modul asalnya.'
+      );
+    }
+
+    const alasanClean = validasiAlasanKeuangan(alasan, 'koreksi');
+    const keteranganBaru = String(keterangan ?? '').trim();
+    if (!keteranganBaru) throw new Error('Keterangan baru wajib diisi.');
+    const nominalBaru = bacaNominalKeuangan(nominal, 'Nominal koreksi');
+    const nominalLama = Math.max(0, Math.round(Number(entry.jumlah) || 0));
+
+    const efekKas = (tipe, jumlah) => (tipe === 'pemasukan' ? jumlah : -jumlah);
+    const saldoSebelum = this.getSaldoKas();
+    const saldoSesudah =
+      saldoSebelum - efekKas(entry.tipe, nominalLama) + efekKas(entry.tipe, nominalBaru);
+    if (saldoSesudah < 0) {
+      throw new Error(
+        `Koreksi tidak dapat disimpan karena saldo kas akan minus (${formatRp(saldoSesudah)}). Kurangi nominal atau catat pemasukan dulu.`
+      );
+    }
+
+    let trxTerkait = null;
+    if (jenis.key === 'refund') {
+      trxTerkait = this.data.transaksi.find((t) => t.kode === entry.refId);
+      if (!trxTerkait) {
+        throw new Error('Transaksi terkait refund tidak ditemukan. Koreksi dibatalkan demi keamanan.');
+      }
+      const danaMasuk = this._danaMasukTransaksi(trxTerkait);
+      const refundLain = this.data.arusKas
+        .filter(
+          (a) =>
+            a.id !== entry.id &&
+            a.tipe === 'pengeluaran' &&
+            a.kategori === 'Refund Transaksi' &&
+            a.refId === trxTerkait.kode
+        )
+        .reduce((sum, a) => sum + Math.max(0, Math.round(Number(a.jumlah) || 0)), 0);
+      const batasRefund = Math.max(0, danaMasuk - refundLain);
+      if (nominalBaru > batasRefund) {
+        throw new Error(
+          `Nominal refund melebihi sisa dana yang bisa direfund (${formatRp(batasRefund)}).`
+        );
+      }
+    }
+
+    return this._denganRollbackKeuangan(() => {
+      const tanggal = new Date().toISOString();
+      const deskripsiLama = entry.deskripsi;
+      entry.jumlah = nominalBaru;
+      entry.deskripsi = keteranganBaru;
+      entry.koreksiRiwayat = Array.isArray(entry.koreksiRiwayat) ? entry.koreksiRiwayat : [];
+      entry.koreksiRiwayat.push({
+        tanggal,
+        nominalLama,
+        nominalBaru,
+        deskripsiLama,
+        deskripsiBaru: keteranganBaru,
+        alasan: alasanClean,
+      });
+
+      if (trxTerkait) {
+        const riwayat = this._riwayatRefundUntukEntri(trxTerkait, entry, nominalLama);
+        if (riwayat) {
+          riwayat.jumlah = nominalBaru;
+          riwayat.alasan = keteranganBaru;
+          riwayat.dikoreksi = true;
+          riwayat.tanggalKoreksi = tanggal;
+        }
+        this._sinkronRefundTransaksi(trxTerkait);
+      }
+
+      this._catatAuditKeuangan({
+        aksi: 'koreksi',
+        jenis: jenis.label,
+        refId: entry.refId || '-',
+        ringkasan: `${deskripsiLama} → ${keteranganBaru}`,
+        alasan: alasanClean,
+        sebelum: { nominal: nominalLama, saldoKas: saldoSebelum },
+        sesudah: { nominal: nominalBaru, saldoKas: saldoSesudah },
+      });
+
+      this.save();
+      return { entry, jenis: jenis.key, saldoSebelum, saldoSesudah };
+    });
+  }
+
+  /** Batalkan (tarik) entri kas manual/operasional/refund beserta efek saldonya. */
+  batalkanEntriKas({ id, alasan = '' }) {
+    const entry = this.data.arusKas.find((a) => a.id === Number(id));
+    if (!entry) throw new Error('Entri keuangan tidak ditemukan.');
+
+    const jenis = klasifikasiEntriKeuangan(entry);
+    if (!jenis) {
+      throw new Error(
+        'Entri otomatis dari Kasir/Utang/Supplier tidak dapat dibatalkan di sini. Gunakan Refund Transaksi atau modul asalnya.'
+      );
+    }
+
+    const alasanClean = validasiAlasanKeuangan(alasan, 'pembatalan');
+    const nominal = Math.max(0, Math.round(Number(entry.jumlah) || 0));
+    const efekKas = entry.tipe === 'pemasukan' ? nominal : -nominal;
+    const saldoSebelum = this.getSaldoKas();
+    const saldoSesudah = saldoSebelum - efekKas;
+    if (saldoSesudah < 0) {
+      throw new Error(
+        `Entri tidak dapat dibatalkan karena saldo kas akan minus (${formatRp(saldoSesudah)}). Catat pemasukan pengganti atau koreksi nominalnya saja.`
+      );
+    }
+
+    const entriSnapshot = { ...entry };
+    return this._denganRollbackKeuangan(() => {
+      const tanggal = new Date().toISOString();
+      let trxTerkait = null;
+
+      if (jenis.key === 'refund') {
+        trxTerkait = this.data.transaksi.find((t) => t.kode === entry.refId);
+        if (!trxTerkait) {
+          throw new Error(
+            'Transaksi terkait refund tidak ditemukan. Pembatalan dibatalkan demi keamanan.'
+          );
+        }
+        const riwayat = this._riwayatRefundUntukEntri(trxTerkait, entry, nominal);
+        if (riwayat) {
+          riwayat.dibatalkan = true;
+          riwayat.tanggalBatal = tanggal;
+          riwayat.alasanBatal = alasanClean;
+        }
+      }
+
+      const idx = this.data.arusKas.findIndex((a) => a.id === entry.id);
+      if (idx < 0) throw new Error('Entri keuangan sudah tidak ada.');
+      this.data.arusKas.splice(idx, 1);
+      if (trxTerkait) this._sinkronRefundTransaksi(trxTerkait);
+
+      this._catatAuditKeuangan({
+        aksi: 'pembatalan',
+        jenis: jenis.label,
+        refId: entriSnapshot.refId || '-',
+        ringkasan: entriSnapshot.deskripsi,
+        alasan: alasanClean,
+        sebelum: { nominal, saldoKas: saldoSebelum },
+        sesudah: { nominal: 0, saldoKas: saldoSesudah },
+      });
+
+      this.save();
+      return { entri: entriSnapshot, jenis: jenis.key, saldoSebelum, saldoSesudah };
+    });
+  }
+
+  /** Koreksi nilai/keterangan catatan kerugian tanpa mengubah stok. */
+  koreksiKerugian({ id, nilai, keterangan = '', alasan = '' }) {
+    const record = this.data.kerugian.find((k) => k.id === Number(id));
+    if (!record) throw new Error('Catatan kerugian tidak ditemukan.');
+
+    const alasanClean = validasiAlasanKeuangan(alasan, 'koreksi');
+    const nilaiBaru = bacaNominalKeuangan(nilai, 'Nilai kerugian');
+    const keteranganBaru = String(keterangan ?? '').trim();
+    if (!keteranganBaru) throw new Error('Keterangan kerugian wajib diisi.');
+
+    return this._denganRollbackKeuangan(() => {
+      const tanggal = new Date().toISOString();
+      const nilaiLama = Math.max(0, Math.round(Number(record.nilai) || 0));
+      const keteranganLama = record.keterangan;
+      record.nilai = nilaiBaru;
+      record.keterangan = keteranganBaru;
+      record.koreksiRiwayat = Array.isArray(record.koreksiRiwayat) ? record.koreksiRiwayat : [];
+      record.koreksiRiwayat.push({
+        tanggal,
+        nilaiLama,
+        nilaiBaru,
+        keteranganLama,
+        keteranganBaru,
+        alasan: alasanClean,
+      });
+
+      this._catatAuditKeuangan({
+        aksi: 'koreksi',
+        jenis: 'Catatan Kerugian',
+        refId: `RUG-${record.id}`,
+        ringkasan: `${keteranganLama} → ${keteranganBaru}`,
+        alasan: alasanClean,
+        sebelum: { nominal: nilaiLama },
+        sesudah: { nominal: nilaiBaru },
+      });
+
+      this.save();
+      return record;
+    });
+  }
+
+  /** Batalkan catatan kerugian dan kembalikan stok bila terkait bahan rusak. */
+  batalkanKerugian({ id, alasan = '' }) {
+    const record = this.data.kerugian.find((k) => k.id === Number(id));
+    if (!record) throw new Error('Catatan kerugian tidak ditemukan.');
+
+    const alasanClean = validasiAlasanKeuangan(alasan, 'pembatalan');
+    const recordSnapshot = { ...record };
+
+    return this._denganRollbackKeuangan(() => {
+      const tanggal = new Date().toISOString();
+      let stokDikembalikan = null;
+
+      const mutasiTerkait =
+        this.data.mutasiStok.find((m) => Number(m.id) === Number(record.mutasiId)) ||
+        this.data.mutasiStok.find((m) => Number(m.refKerugianId) === Number(record.id)) ||
+        this.data.mutasiStok.find(
+          (m) =>
+            m.tipe === 'kerugian' &&
+            Number(m.bahanId) === Number(record.bahanId) &&
+            Math.abs(Number(m.perubahan) + Number(record.qty)) < 0.001 &&
+            m.tanggal === record.tanggal
+        );
+
+      const sudahDikembalikan = this.data.mutasiStok.some(
+        (m) => m.tipe === 'koreksi_kerugian' && Number(m.refKerugianId) === Number(record.id)
+      );
+
+      if (mutasiTerkait && !sudahDikembalikan) {
+        const bahan = this.data.stok.find((s) => s.id === Number(record.bahanId));
+        if (bahan) {
+          const qtyKembali = roundQty(
+            Math.abs(Number(mutasiTerkait.perubahan) || Number(record.qty) || 0)
+          );
+          if (qtyKembali > 0) {
+            const stokSebelum = roundQty(bahan.jumlah);
+            const stokSesudah = roundQty(stokSebelum + qtyKembali);
+            bahan.jumlah = stokSesudah;
+            this.data.mutasiStok.unshift({
+              id: nextId(this.data.mutasiStok),
+              tanggal,
+              bahanId: bahan.id,
+              namaBahan: bahan.nama,
+              tipe: 'koreksi_kerugian',
+              perubahan: roundQty(stokSesudah - stokSebelum),
+              stokSebelum,
+              stokSesudah,
+              keterangan: `Pembatalan catatan kerugian: ${record.namaItem}`,
+              refKerugianId: record.id,
+            });
+            stokDikembalikan = {
+              bahan: bahan.nama,
+              qty: roundQty(stokSesudah - stokSebelum),
+              satuan: bahan.satuan,
+            };
+          }
+        }
+      }
+
+      this.data.kerugian = this.data.kerugian.filter((k) => k.id !== record.id);
+
+      this._catatAuditKeuangan({
+        aksi: 'pembatalan',
+        jenis: 'Catatan Kerugian',
+        refId: `RUG-${record.id}`,
+        ringkasan: `${record.namaItem} — ${formatRp(record.nilai)}`,
+        alasan: alasanClean,
+        sebelum: { nominal: record.nilai, stokDikembalikan: null },
+        sesudah: { nominal: 0, stokDikembalikan },
+      });
+
+      this.save();
+      return { record: recordSnapshot, stokDikembalikan };
+    });
   }
 
   // ── Autentikasi, Sesi & Hak Akses (Karyawan & Pemilik) ─────────────────────

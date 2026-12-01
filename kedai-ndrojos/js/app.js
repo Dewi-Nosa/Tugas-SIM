@@ -1,4 +1,4 @@
-import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261201b';
+import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261202';
 
 const VIEW_META = {
   dashboard: {
@@ -3150,6 +3150,8 @@ function renderKeuangan() {
   const r = Store.getRingkasanKeuangan('semua');
   const saldoKas = Store.getSaldoKas();
   const refundable = Store.getTransaksiRefundable();
+  const koreksiList = Store.getEntriKasBisaDikoreksi();
+  const auditKeuangan = Store.getAuditKeuangan(8);
   const arusList = r.arusFiltered.filter((a) => state.arusFilter === 'semua' || a.tipe === state.arusFilter);
 
   return `
@@ -3305,6 +3307,66 @@ function renderKeuangan() {
       `}
     </section>
 
+    <section class="card" style="margin-bottom:18px;">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('edit', 17)}</span>Koreksi / Pembatalan Salah Input</h2>
+          <small class="card-sub">Untuk salah ketik nominal atau keterangan. Saldo kas, total pemasukan/pengeluaran, dan laba/rugi ikut diperbaiki otomatis.</small>
+        </div>
+      </div>
+      <div class="banner banner-info" style="margin-bottom:12px;">
+        <div><strong>Petunjuk pemilik:</strong> pilih <em>Koreksi</em> bila hanya salah angka/keterangan, atau <em>Batalkan</em> bila entri memang tidak seharusnya dicatat. Pemasukan penjualan/pelunasan otomatis dikoreksi lewat <strong>Refund Transaksi</strong> di atas agar data Kasir &amp; Utang tetap konsisten.</div>
+      </div>
+      ${koreksiList.length === 0 ? `
+        <p style="color:var(--text-muted);margin:0;">Belum ada entri manual, operasional, atau refund yang bisa dikoreksi.</p>
+      ` : `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Waktu</th><th>Referensi</th><th>Jenis</th><th>Keterangan</th><th class="num">Nominal</th><th>Aksi</th></tr>
+            </thead>
+            <tbody>
+              ${koreksiList.map(({ entry, label }) => `
+                <tr>
+                  <td>${escapeHtml(formatTanggal(entry.tanggal))}</td>
+                  <td><code>${escapeHtml(entry.refId || '-')}</code></td>
+                  <td><span class="badge ${entry.tipe === 'pemasukan' ? 'badge-success' : 'badge-info'}">${escapeHtml(label)}</span></td>
+                  <td>${escapeHtml(entry.deskripsi)}</td>
+                  <td class="num"><strong>${entry.tipe === 'pemasukan' ? '+' : '-'}${formatRp(entry.jumlah)}</strong></td>
+                  <td>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-outline btn-sm" data-koreksi-kas="${entry.id}">Koreksi</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-batal-kas="${entry.id}">Batalkan</button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+      ${auditKeuangan.length > 0 ? `
+        <details style="margin-top:14px;">
+          <summary style="cursor:pointer;font-weight:700;color:var(--text-muted);">Riwayat koreksi &amp; pembatalan terakhir (${(Store.data.auditKeuangan || []).length})</summary>
+          <div class="table-wrap" style="margin-top:10px;">
+            <table>
+              <thead><tr><th>Waktu</th><th>Aksi</th><th>Entri</th><th>Alasan</th></tr></thead>
+              <tbody>
+                ${auditKeuangan.map((a) => `
+                  <tr>
+                    <td>${escapeHtml(formatTanggal(a.tanggal))}</td>
+                    <td><span class="badge ${a.aksi === 'pembatalan' ? 'badge-danger' : 'badge-warning'}">${a.aksi === 'pembatalan' ? 'Pembatalan' : 'Koreksi'}</span></td>
+                    <td><strong>${escapeHtml(a.refId || '-')}</strong><br/><small style="color:var(--text-muted);">${escapeHtml(a.ringkasan || '')}</small></td>
+                    <td>${escapeHtml(a.alasan || '-')}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      ` : ''}
+    </section>
+
     <section class="card">
       <div class="card-header">
         <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Buku Arus Kas Terintegrasi</h2>
@@ -3321,8 +3383,7 @@ function renderKeuangan() {
           </thead>
           <tbody>
             ${arusList.map((a) => {
-              const ref = String(a.refId || '');
-              const isManual = !ref.startsWith('TRX-') && !ref.startsWith('PO-') && !ref.startsWith('REF-');
+              const bisaKoreksi = koreksiList.some(({ entry }) => entry.id === a.id);
               return `
                 <tr>
                   <td>${escapeHtml(formatTanggal(a.tanggal))}</td>
@@ -3331,7 +3392,12 @@ function renderKeuangan() {
                   <td>${escapeHtml(a.kategori)}</td>
                   <td>${escapeHtml(a.deskripsi)}</td>
                   <td class="num"><strong>${a.tipe === 'pemasukan' ? '+' : '-'}${formatRp(a.jumlah)}</strong></td>
-                  <td>${isManual ? `<button type="button" class="btn btn-danger btn-sm" data-hapus-arus="${a.id}">Hapus</button>` : '<small style="color:var(--text-muted);">Otomatis</small>'}</td>
+                  <td>${bisaKoreksi ? `
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-outline btn-sm" data-koreksi-kas="${a.id}">Koreksi</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-batal-kas="${a.id}">Batalkan</button>
+                    </div>
+                  ` : '<small style="color:var(--text-muted);">Otomatis</small>'}</td>
                 </tr>
               `;
             }).join('')}
@@ -3353,7 +3419,12 @@ function renderKeuangan() {
                 <td class="num">${k.qty > 0 ? `${k.qty} ${escapeHtml(k.satuan)}` : '-'}</td>
                 <td>${escapeHtml(k.keterangan)}</td>
                 <td class="num"><strong>${formatRp(k.nilai)}</strong></td>
-                <td><button type="button" class="btn btn-danger btn-sm" data-hapus-kerugian="${k.id}">Hapus</button></td>
+                <td>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm" data-koreksi-rugi="${k.id}">Koreksi</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-batal-rugi="${k.id}">Batalkan</button>
+                  </div>
+                </td>
               </tr>
             `).join('')}
           </tbody>
@@ -3361,6 +3432,163 @@ function renderKeuangan() {
       </div>
     </section>
   `;
+}
+
+function showKoreksiKasModal(id) {
+  const item = Store.getEntriKasBisaDikoreksi().find((x) => x.entry.id === Number(id));
+  if (!item) {
+    showToast('Entri ini tidak dapat dikoreksi dari halaman Keuangan.', 'warning');
+    return;
+  }
+  const { entry, label } = item;
+  const saldoKas = Store.getSaldoKas();
+  const catatanRefund = item.jenis === 'refund'
+    ? `<div class="banner banner-info" style="margin-bottom:12px;"><div>Refund ini terkait transaksi <strong>${escapeHtml(entry.refId)}</strong>. Sisa refund transaksi akan dihitung ulang otomatis setelah koreksi.</div></div>`
+    : '';
+
+  openModal('Koreksi Entri Keuangan', `
+    <form id="form-koreksi-kas" class="form-grid" data-entry-id="${entry.id}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      ${catatanRefund}
+      <div class="grid grid-2" style="gap:10px;">
+        <div class="field">
+          <label>Jenis Entri</label>
+          <input class="input" value="${escapeHtml(label)}" readonly />
+        </div>
+        <div class="field">
+          <label>Saldo Kas Saat Ini</label>
+          <input class="input" value="${formatRp(saldoKas)}" readonly />
+        </div>
+      </div>
+      <div class="field">
+        <label for="kk-keterangan">Keterangan Baru <span style="color:var(--danger);">*</span></label>
+        <input id="kk-keterangan" class="input" value="${escapeHtml(entry.deskripsi)}" required autocomplete="off" />
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="kk-nominal">Nominal Baru (Rp) <span style="color:var(--danger);">*</span></label>
+          <input id="kk-nominal" class="input" type="number" min="1" step="1" value="${entry.jumlah}" required />
+        </div>
+        <div class="field">
+          <label for="kk-alasan">Alasan Koreksi <span style="color:var(--danger);">*</span></label>
+          <input id="kk-alasan" class="input" required minlength="5" placeholder="Contoh: Salah ketik nominal" autocomplete="off" />
+        </div>
+      </div>
+      <small style="color:var(--text-muted);">Saldo kas, total pemasukan/pengeluaran, dan laba/rugi dihitung ulang otomatis. Nominal lama: <strong>${formatRp(entry.jumlah)}</strong>.</small>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="submit" class="btn btn-primary">Simpan Koreksi</button>
+        <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
+      </div>
+    </form>
+  `);
+}
+
+function showBatalKasModal(id) {
+  const item = Store.getEntriKasBisaDikoreksi().find((x) => x.entry.id === Number(id));
+  if (!item) {
+    showToast('Entri ini tidak dapat dibatalkan dari halaman Keuangan.', 'warning');
+    return;
+  }
+  const { entry, label } = item;
+  const saldoKas = Store.getSaldoKas();
+  const efekKas = entry.tipe === 'pemasukan' ? entry.jumlah : -entry.jumlah;
+  const saldoSetelah = saldoKas - efekKas;
+  const peringatanSaldo = saldoSetelah < 0
+    ? '<br/><strong>Perhatian:</strong> saldo kas akan minus, sehingga sistem akan menolak pembatalan ini. Koreksi nominalnya saja bila entri tetap diperlukan.'
+    : '';
+
+  openModal('Batalkan Entri Keuangan', `
+    <form id="form-batal-kas" class="form-grid" data-entry-id="${entry.id}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      <div class="banner banner-danger" style="margin-bottom:12px;">
+        <div>
+          <strong>Konfirmasi pembatalan:</strong> entri <strong>${escapeHtml(entry.deskripsi)}</strong>
+          (${escapeHtml(label)}) sebesar <strong>${formatRp(entry.jumlah)}</strong> akan ditarik dari buku kas.
+          Saldo kas: <strong>${formatRp(saldoKas)}</strong> → <strong>${formatRp(saldoSetelah)}</strong>.
+          ${item.jenis === 'refund' ? '<br/>Sisa refund transaksi terkait juga akan dipulihkan.' : ''}${peringatanSaldo}
+        </div>
+      </div>
+      <div class="field">
+        <label for="bk-alasan">Alasan Pembatalan <span style="color:var(--danger);">*</span></label>
+        <input id="bk-alasan" class="input" required minlength="5" placeholder="Contoh: Salah input, transaksi batal" autocomplete="off" />
+      </div>
+      <small style="color:var(--text-muted);">Tindakan ini tercatat pada riwayat koreksi dan tidak dapat diurungkan otomatis.</small>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="submit" class="btn btn-danger">Ya, Batalkan Entri</button>
+        <button type="button" class="btn btn-outline" data-action="close-modal">Tidak Jadi</button>
+      </div>
+    </form>
+  `);
+}
+
+function showKoreksiKerugianModal(id) {
+  const record = Store.data.kerugian.find((k) => k.id === Number(id));
+  if (!record) {
+    showToast('Catatan kerugian tidak ditemukan.', 'warning');
+    return;
+  }
+
+  openModal('Koreksi Catatan Kerugian', `
+    <form id="form-koreksi-rugi" class="form-grid" data-entry-id="${record.id}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      <div class="field">
+        <label>Item / Kejadian</label>
+        <input class="input" value="${escapeHtml(record.namaItem)}" readonly />
+      </div>
+      <div class="form-row-2">
+        <div class="field">
+          <label for="kr-nilai">Nilai Kerugian Baru (Rp) <span style="color:var(--danger);">*</span></label>
+          <input id="kr-nilai" class="input" type="number" min="1" step="1" value="${record.nilai}" required />
+        </div>
+        <div class="field">
+          <label for="kr-alasan">Alasan Koreksi <span style="color:var(--danger);">*</span></label>
+          <input id="kr-alasan" class="input" required minlength="5" placeholder="Contoh: Salah ketik nilai" autocomplete="off" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="kr-keterangan">Keterangan Baru <span style="color:var(--danger);">*</span></label>
+        <input id="kr-keterangan" class="input" value="${escapeHtml(record.keterangan)}" required autocomplete="off" />
+      </div>
+      <small style="color:var(--text-muted);">Koreksi ini mengubah total kerugian dan laba/rugi, tetapi tidak mengubah jumlah stok.</small>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="submit" class="btn btn-primary">Simpan Koreksi</button>
+        <button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>
+      </div>
+    </form>
+  `);
+}
+
+function showBatalKerugianModal(id) {
+  const record = Store.data.kerugian.find((k) => k.id === Number(id));
+  if (!record) {
+    showToast('Catatan kerugian tidak ditemukan.', 'warning');
+    return;
+  }
+  const infoStok = record.bahanId && record.qty > 0
+    ? `<br/>Bila mutasi stok terkait ditemukan, stok <strong>${escapeHtml(record.namaItem)}</strong> sebanyak <strong>${record.qty} ${escapeHtml(record.satuan)}</strong> akan dikembalikan otomatis.`
+    : '';
+
+  openModal('Batalkan Catatan Kerugian', `
+    <form id="form-batal-rugi" class="form-grid" data-entry-id="${record.id}" novalidate>
+      <div class="form-error" data-form-error hidden></div>
+      <div class="banner banner-danger" style="margin-bottom:12px;">
+        <div>
+          <strong>Konfirmasi pembatalan:</strong> catatan <strong>${escapeHtml(record.namaItem)}</strong>
+          senilai <strong>${formatRp(record.nilai)}</strong> akan dihapus dari daftar kerugian.
+          Total kerugian dan laba/rugi akan dihitung ulang.${infoStok}
+        </div>
+      </div>
+      <div class="field">
+        <label for="br-alasan">Alasan Pembatalan <span style="color:var(--danger);">*</span></label>
+        <input id="br-alasan" class="input" required minlength="5" placeholder="Contoh: Salah input catatan kerugian" autocomplete="off" />
+      </div>
+      <small style="color:var(--text-muted);">Tindakan ini tercatat pada riwayat koreksi.</small>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="submit" class="btn btn-danger">Ya, Batalkan Catatan</button>
+        <button type="button" class="btn btn-outline" data-action="close-modal">Tidak Jadi</button>
+      </div>
+    </form>
+  `);
 }
 
 function getRekapKategoriArus(arusFiltered) {
@@ -5096,6 +5324,22 @@ function bindGlobalEvents() {
       render();
       return;
     }
+    if (target.dataset.koreksiKas) {
+      showKoreksiKasModal(target.dataset.koreksiKas);
+      return;
+    }
+    if (target.dataset.batalKas) {
+      showBatalKasModal(target.dataset.batalKas);
+      return;
+    }
+    if (target.dataset.koreksiRugi) {
+      showKoreksiKerugianModal(target.dataset.koreksiRugi);
+      return;
+    }
+    if (target.dataset.batalRugi) {
+      showBatalKerugianModal(target.dataset.batalRugi);
+      return;
+    }
     if (target.dataset.openBayarUtang) {
       showBayarUtangModal(target.dataset.openBayarUtang);
       return;
@@ -5835,6 +6079,85 @@ function bindGlobalEvents() {
   elModalBody.addEventListener('submit', (e) => {
     e.preventDefault();
     const form = e.target;
+
+    if (form.id === 'form-koreksi-kas') {
+      if (!beginSubmit(form)) return;
+      try {
+        const res = Store.koreksiEntriKas({
+          id: form.dataset.entryId,
+          nominal: document.getElementById('kk-nominal').value,
+          keterangan: document.getElementById('kk-keterangan').value,
+          alasan: document.getElementById('kk-alasan').value,
+        });
+        endSubmit(form);
+        closeModal();
+        showToast(`Koreksi tersimpan. Saldo kas: ${formatRp(res.saldoSebelum)} → ${formatRp(res.saldoSesudah)}.`, 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-batal-kas') {
+      if (!beginSubmit(form)) return;
+      try {
+        const res = Store.batalkanEntriKas({
+          id: form.dataset.entryId,
+          alasan: document.getElementById('bk-alasan').value,
+        });
+        endSubmit(form);
+        closeModal();
+        showToast(`Entri berhasil dibatalkan. Saldo kas sekarang ${formatRp(res.saldoSesudah)}.`, 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-koreksi-rugi') {
+      if (!beginSubmit(form)) return;
+      try {
+        Store.koreksiKerugian({
+          id: form.dataset.entryId,
+          nilai: document.getElementById('kr-nilai').value,
+          keterangan: document.getElementById('kr-keterangan').value,
+          alasan: document.getElementById('kr-alasan').value,
+        });
+        endSubmit(form);
+        closeModal();
+        showToast('Koreksi catatan kerugian tersimpan. Total kerugian & laba/rugi diperbarui.', 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
+
+    if (form.id === 'form-batal-rugi') {
+      if (!beginSubmit(form)) return;
+      try {
+        const res = Store.batalkanKerugian({
+          id: form.dataset.entryId,
+          alasan: document.getElementById('br-alasan').value,
+        });
+        endSubmit(form);
+        closeModal();
+        const infoStok = res.stokDikembalikan
+          ? ` Stok ${res.stokDikembalikan.bahan} dikembalikan ${res.stokDikembalikan.qty} ${res.stokDikembalikan.satuan}.`
+          : '';
+        showToast(`Catatan kerugian dibatalkan.${infoStok}`, 'success');
+        render();
+      } catch (err) {
+        endSubmit(form);
+        showFormError(form, err.message);
+      }
+      return;
+    }
 
     if (form.id === 'form-menu-item') {
       try {
