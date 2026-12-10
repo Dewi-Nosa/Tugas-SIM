@@ -1,5 +1,5 @@
 /**
- * KEDAI NDROJOS — Data & Seed Layer (Single Source of Truth)
+ * KEDAI NDROJOS - Data & Seed Layer (Single Source of Truth)
  * Struktur menu & harga dipertahankan sesuai kesepakatan tim.
  */
 
@@ -408,7 +408,7 @@ export function createInitialDatabase() {
         tanggal: daysAgo(1),
         tipe: 'pengeluaran',
         kategori: 'Pembelian Bahan Baku',
-        deskripsi: 'Kulakan PO-001 — Pemasok Sembako Hemat',
+        deskripsi: 'Kulakan PO-001 - Pemasok Sembako Hemat',
         jumlah: 123600,
         refId: 'PO-001',
       },

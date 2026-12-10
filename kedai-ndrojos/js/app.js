@@ -127,6 +127,7 @@ function svgIcon(name, size = 16) {
     eyeOff: `<svg ${s}><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>`,
     logout: `<svg ${s}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>`,
     upload: `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>`,
+    x: `<svg ${s}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
   };
   return icons[name] || icons.box;
 }
@@ -156,10 +157,15 @@ function showToast(msg, type = 'success') {
   }, 3600);
 }
 
+let lastFocusedBeforeModal = null;
+
 function openModal(title, html) {
+  lastFocusedBeforeModal = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   elModalTitle.textContent = title;
   elModalBody.innerHTML = html;
   elModalOverlay.classList.remove('hidden');
+  const firstFocus = elModalOverlay.querySelector('input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)');
+  firstFocus?.focus();
 }
 
 let activeConfirmHandler = null;
@@ -168,6 +174,10 @@ function closeModal() {
   elModalOverlay.classList.add('hidden');
   elModalBody.innerHTML = '';
   activeConfirmHandler = null;
+  if (lastFocusedBeforeModal && document.contains(lastFocusedBeforeModal)) {
+    lastFocusedBeforeModal.focus();
+  }
+  lastFocusedBeforeModal = null;
 }
 
 function showConfirmModal({ title, message, confirmLabel = 'Ya, Hapus', confirmClass = 'btn-danger', onConfirm }) {
@@ -248,8 +258,20 @@ function endSubmit(form) {
 }
 
 function toggleSidebar(open) {
-  elSidebar.classList.toggle('open', open);
-  elBackdrop.classList.toggle('hidden', !open);
+  const isOpen = Boolean(open);
+  const wasOpen = elSidebar.classList.contains('open');
+  elSidebar.classList.toggle('open', isOpen);
+  elBackdrop.classList.toggle('hidden', !isOpen);
+  const openBtn = document.getElementById('btn-open-sidebar');
+  if (openBtn) {
+    openBtn.setAttribute('aria-expanded', String(isOpen));
+    if (!isOpen && wasOpen && window.innerWidth <= 820) {
+      openBtn.focus();
+    }
+  }
+  if (isOpen) {
+    document.getElementById('btn-close-sidebar')?.focus();
+  }
 }
 
 function getInitials(nama) {
@@ -273,7 +295,7 @@ function applyStoreThemeAndBranding() {
   const ops = Store.data?.pengaturan?.operasional || {};
   const namaKedai = profil.namaKedai || 'Kedai Ndrojos';
   const tagline = profil.tagline || 'Sistem Operasional Terintegrasi';
-  document.title = `${namaKedai} — ${tagline}`;
+  document.title = `${namaKedai}: ${tagline}`;
   const brandTitle = document.getElementById('sidebar-brand-title');
   if (brandTitle) brandTitle.textContent = namaKedai;
   const brandLogo = document.getElementById('sidebar-brand-logo');
@@ -365,7 +387,10 @@ function setView(viewName) {
       : VIEW_META[viewName].subtitle;
 
   document.querySelectorAll('.nav-item, .mbn-item').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.view === viewName);
+    const isActive = btn.dataset.view === viewName;
+    btn.classList.toggle('active', isActive);
+    if (isActive) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   });
 
   toggleSidebar(false);
@@ -379,6 +404,8 @@ function updateTopbarNotifications() {
 
   const countEl = document.getElementById('topbar-notif-count');
   const popoverEl = document.getElementById('topbar-notif-popover');
+  const notifBtn = document.getElementById('topbar-notif-btn');
+  if (notifBtn) notifBtn.setAttribute('aria-expanded', String(Boolean(state.notifOpen)));
   if (countEl) {
     countEl.textContent = totalNotif;
     countEl.classList.toggle('hidden', totalNotif <= 0);
@@ -586,7 +613,7 @@ function renderPaymentDetailPanel(metode, total, opts = {}) {
         </div>
         ${qris ? `
           <div class="qris-box">
-            <img src="${escapeHtml(qris.dataUrl)}" alt="Gambar QRIS resmi ${escapeHtml(namaKedai)}" class="qris-image" />
+            <img src="${escapeHtml(qris.dataUrl)}" alt="Gambar QRIS resmi ${escapeHtml(namaKedai)}" class="qris-image" width="200" height="200" />
             <div class="qris-caption">QRIS resmi ${escapeHtml(namaKedai)}${qris.namaFile ? ` · ${escapeHtml(qris.namaFile)}` : ''}</div>
           </div>
           ${totalLine}
@@ -629,7 +656,7 @@ function renderPaymentDetailPanel(metode, total, opts = {}) {
               <select id="${prefix}-rekening-select" class="select" data-payment-rekening="1">
                 ${rekening.map((r) => `
                   <option value="${r.id}" ${selected && r.id === selected.id ? 'selected' : ''}>
-                    ${escapeHtml(r.namaBank)} — ${escapeHtml(r.nomorRekening)}${r.utama ? ' (Utama)' : ''}
+                    ${escapeHtml(r.namaBank)} - ${escapeHtml(r.nomorRekening)}${r.utama ? ' (Utama)' : ''}
                   </option>
                 `).join('')}
               </select>
@@ -735,7 +762,7 @@ function getWeatherBusinessTips(weather) {
     return {
       headline: 'Dorong Penjualan Minuman Dingin & Paket Hemat',
       tips: [
-        'Cuaca terasa panas — rekomendasikan Es Teh, Es Jeruk, Nutrisari Dingin, atau Lemon Tea di setiap transaksi kasir.',
+        'Cuaca terasa panas. Rekomendasikan Es Teh, Es Jeruk, Nutrisari Dingin, atau Lemon Tea di setiap transaksi kasir.',
         'Pantau stok Es Batu, Gula, dan Jeruk di modul Stok agar tidak kehabisan di jam ramai.',
         'Tawarkan Paket Hemat + Minum untuk menaikkan nilai rata-rata transaksi.',
       ],
@@ -745,7 +772,7 @@ function getWeatherBusinessTips(weather) {
     return {
       headline: 'Optimalkan Jam Ramai & Combo Menu Favorit',
       tips: [
-        'Cuaca cerah mendukung kunjungan makan di tempat — pastikan Antrean Dapur dipantau agar waktu tunggu singkat.',
+        'Cuaca cerah mendukung kunjungan makan di tempat. Pastikan Antrean Dapur dipantau agar waktu tunggu singkat.',
         'Dorong upselling menu tambahan seperti Terong Goreng, Mie Goreng, dan Nasi Putih.',
         'Manfaatkan metode pembayaran QRIS untuk mempercepat antrean kasir saat jam puncak.',
       ],
@@ -1095,7 +1122,7 @@ function showHubungiSupplierModal(pemasokId) {
 
   const telDigits = String(p.kontak || '').replace(/[^0-9+]/g, '');
 
-  openModal(`Kontak Supplier — ${p.nama}`, `
+  openModal(`Kontak Supplier: ${p.nama}`, `
     <div class="form-grid">
       <div class="supplier-contact-box" style="margin:0;">
         <div class="supplier-contact-row">
@@ -1142,7 +1169,7 @@ function showSupplierSuggestionModal(bahanId) {
   const row = perbandingan.find((r) => r.bahan.id === bahan.id);
   const offers = row ? row.penawaran : [];
 
-  openModal(`Suggestion Supplier — ${bahan.nama}`, `
+  openModal(`Suggestion Supplier: ${bahan.nama}`, `
     <div class="form-grid">
       <div class="total-box" style="margin:0;">
         <div class="total-row">
@@ -1360,12 +1387,12 @@ function showMenuFormModal(menuId = null) {
   const jenis = m ? (m.jenis || (m.kategori === 'Minuman' ? 'Minuman' : 'Makanan')) : 'Makanan';
   const fotoPreview = m?.foto || '';
 
-  openModal(m ? `Edit Menu — ${m.nama}` : 'Tambah Menu Baru', `
+  openModal(m ? `Edit Menu: ${m.nama}` : 'Tambah Menu Baru', `
     <form id="form-menu-item" class="form-grid" data-menu-id="${m ? m.id : ''}">
       <div class="menu-modal-preview">
         <div class="menu-preview-box" id="menu-foto-preview">
           ${fotoPreview
-            ? `<img src="${escapeHtml(fotoPreview)}" alt="Preview" />`
+            ? `<img src="${escapeHtml(fotoPreview)}" alt="Preview" width="110" height="110" />`
             : `<span class="menu-preview-icon">${svgIcon(jenis === 'Minuman' ? 'cup' : 'utensils', 34)}</span>`}
         </div>
         <div class="form-grid" style="flex:1;">
@@ -1420,7 +1447,7 @@ function showMenuFormModal(menuId = null) {
   const syncPreview = () => {
     const src = (urlInput.value || '').trim();
     if (src) {
-      previewBox.innerHTML = `<img src="${escapeHtml(src)}" alt="Preview menu" />`;
+      previewBox.innerHTML = `<img src="${escapeHtml(src)}" alt="Preview menu" width="110" height="110" />`;
     } else {
       const iconName = katInput?.value === 'Minuman' ? 'cup' : 'utensils';
       previewBox.innerHTML = `<span class="menu-preview-icon">${svgIcon(iconName, 34)}</span>`;
@@ -1566,7 +1593,7 @@ function showEditBahanModal(bahanId) {
     showToast('Bahan tidak ditemukan.', 'danger');
     return;
   }
-  openModal(`Edit Bahan Baku — ${s.nama}`, `
+  openModal(`Edit Bahan Baku: ${s.nama}`, `
     <form id="form-edit-bahan" class="form-grid" data-bahan-id="${s.id}" novalidate>
       <div class="form-error" data-form-error hidden></div>
       <div class="field">
@@ -1756,8 +1783,8 @@ function showPemasokModal(pemasokId = null) {
         <div class="field">
           <label for="pm-antar">Layanan Antar</label>
           <select id="pm-antar" class="select">
-            <option value="true" ${p?.layananAntar !== false ? 'selected' : ''}>Ya — Ada Layanan Antar</option>
-            <option value="false" ${p?.layananAntar === false ? 'selected' : ''}>Tidak — Ambil Sendiri</option>
+            <option value="true" ${p?.layananAntar !== false ? 'selected' : ''}>Ya (Ada Layanan Antar)</option>
+            <option value="false" ${p?.layananAntar === false ? 'selected' : ''}>Tidak (Ambil Sendiri)</option>
           </select>
         </div>
         <div class="field">
@@ -1798,7 +1825,7 @@ function showPemasokModal(pemasokId = null) {
 function showBayarUtangModal(utangId) {
   const u = Store.data.utang.find((x) => x.id === Number(utangId));
   if (!u) return;
-  openModal(`Pelunasan Utang — ${u.pelanggan}`, `
+  openModal(`Pelunasan Utang: ${u.pelanggan}`, `
     <form id="form-bayar-utang" class="form-grid" data-utang-id="${u.id}">
       <div class="total-box">
         <div class="total-row"><span>Pelanggan</span><span>${escapeHtml(u.pelanggan)}</span></div>
@@ -1882,7 +1909,7 @@ function renderDashboard() {
         <h2 class="welcome-title">Selamat Datang di ${escapeHtml(namaKedai)}</h2>
         <p class="welcome-desc">
           Masuk sebagai <strong>${escapeHtml(state.session?.nama || 'Pengguna')}</strong>
-          (<span class="role-pill ${perms.isPemilik ? 'pemilik' : 'karyawan'}">${escapeHtml(getRoleLabel(state.session?.role))}</span>) —
+          (<span class="role-pill ${perms.isPemilik ? 'pemilik' : 'karyawan'}">${escapeHtml(getRoleLabel(state.session?.role))}</span>).
           Pantau pesanan, pergerakan stok bahan baku, serta alur operasional kedai secara terpadu.
         </p>
         <div class="welcome-actions">
@@ -1980,7 +2007,7 @@ function renderDashboard() {
           <div style="font-size:0.84rem;color:var(--text-muted);">
             <strong>Saran belanja:</strong>
             ${topSupplier.itemsSaran.map((it) => `${escapeHtml(it.namaBahan)} (${it.qty} ${escapeHtml(it.satuan)} · ${formatRp(it.subtotal)})`).join(' · ')}
-            — Estimasi total: <strong>${formatRp(topSupplier.estimasiTotal)}</strong>
+            · Estimasi total: <strong>${formatRp(topSupplier.estimasiTotal)}</strong>
             ${topSupplier.estimasiHemat > 0 ? `<span class="badge badge-success" style="margin-left:6px;">Hemat ${formatRp(topSupplier.estimasiHemat)}</span>` : ''}
           </div>
         ` : ''}
@@ -2091,7 +2118,7 @@ function renderDashboard() {
                   <div class="top-product-rank">#${idx + 1}</div>
                   <div class="top-product-thumb">
                     ${m.foto
-                      ? `<img src="${escapeHtml(m.foto)}" alt="${escapeHtml(m.nama)}" />`
+                      ? `<img src="${escapeHtml(m.foto)}" alt="${escapeHtml(m.nama)}" width="42" height="42" />`
                       : svgIcon(m.jenis === 'Minuman' ? 'cup' : 'utensils', 17)}
                   </div>
                   <div class="top-product-info">
@@ -2271,7 +2298,7 @@ function renderKasir() {
                 <article class="menu-card ${qty > 0 ? 'in-cart' : ''}">
                   <div class="menu-media">
                     ${m.foto
-                      ? `<img src="${escapeHtml(m.foto)}" alt="${escapeHtml(m.nama)}" class="menu-photo" />`
+                      ? `<img src="${escapeHtml(m.foto)}" alt="${escapeHtml(m.nama)}" class="menu-photo" width="240" height="180" loading="lazy" />`
                       : `<span class="menu-placeholder-icon">${svgIcon(jenis === 'Minuman' ? 'cup' : 'utensils', 28)}</span>`}
                     ${perms.editMenu ? `
                       <div class="menu-card-actions">
@@ -2834,7 +2861,7 @@ function renderScm() {
                   <strong>Rekomendasi item kulakan (${topSupplier.itemsSaran.length}):</strong>
                   <ul style="margin:6px 0 0;padding-left:18px;">
                     ${topSupplier.itemsSaran.map((it) => `
-                      <li>${escapeHtml(it.namaBahan)} (${it.qty} ${escapeHtml(it.satuan)}) — <strong>${formatRp(it.subtotal)}</strong> ${it.isTermurah ? '<span class="badge badge-success">Termurah</span>' : ''}</li>
+                      <li>${escapeHtml(it.namaBahan)} (${it.qty} ${escapeHtml(it.satuan)}): <strong>${formatRp(it.subtotal)}</strong> ${it.isTermurah ? '<span class="badge badge-success">Termurah</span>' : ''}</li>
                     `).join('')}
                   </ul>
                   <div style="margin-top:6px;">
@@ -3009,7 +3036,7 @@ function renderScm() {
               <select id="po-pemasok" class="select">
                 ${Store.data.pemasok.map((p) => `
                   <option value="${p.id}" ${Number(state.poPemasokId) === p.id ? 'selected' : ''}>
-                    ${escapeHtml(p.nama)} — ${p.layananAntar ? 'Ada Layanan Antar' : 'Ambil Sendiri'}
+                    ${escapeHtml(p.nama)} (${p.layananAntar ? 'Ada Layanan Antar' : 'Ambil Sendiri'})
                   </option>
                 `).join('')}
               </select>
@@ -3045,7 +3072,7 @@ function renderScm() {
                         <td><input type="number" step="0.1" min="0.1" class="input" style="width:76px;" data-po-qty="${idx}" value="${it.qty}" /></td>
                         <td><input type="number" min="0" class="input" style="width:105px;" data-po-harga="${idx}" value="${it.hargaSatuan}" /></td>
                         <td class="num"><strong>${formatRp(sub)}</strong></td>
-                        <td><button type="button" class="btn btn-outline btn-sm" data-po-remove="${idx}">✕</button></td>
+                        <td><button type="button" class="btn btn-outline btn-sm" data-po-remove="${idx}" aria-label="Hapus baris bahan">${svgIcon('x', 14)}</button></td>
                       </tr>
                     `;
                   }).join('')}
@@ -3196,7 +3223,7 @@ function renderKeuangan() {
             <div class="field">
               <label for="tm-jenis">Jenis Transaksi <span style="color:var(--danger);">*</span></label>
               <select id="tm-jenis" class="select" required>
-                <option value="">— Pilih Jenis —</option>
+                <option value="">Pilih Jenis</option>
                 <option value="pemasukan">Pemasukan</option>
                 <option value="pengeluaran">Pengeluaran</option>
               </select>
@@ -3249,7 +3276,7 @@ function renderKeuangan() {
             <div class="field">
               <label for="rug-bahan">Terkait Bahan (opsional)</label>
               <select id="rug-bahan" class="select">
-                <option value="">— Kerugian Non-Stok —</option>
+                <option value="">Kerugian Non-Stok</option>
                 ${Store.data.stok.map((s) => `<option value="${s.id}">${escapeHtml(s.nama)} (${formatRp(s.hargaBeli)}/${escapeHtml(s.satuan)})</option>`).join('')}
               </select>
             </div>
@@ -3287,8 +3314,8 @@ function renderKeuangan() {
           <div class="field">
             <label for="rf-trx">Transaksi <span style="color:var(--danger);">*</span></label>
             <select id="rf-trx" class="select" required>
-              <option value="">— Pilih Transaksi —</option>
-              ${refundable.map(({ trx, sisa }) => `<option value="${trx.id}">${escapeHtml(trx.kode)} — ${escapeHtml(trx.namaPelanggan)} (sisa ${formatRp(sisa)})</option>`).join('')}
+              <option value="">Pilih Transaksi</option>
+              ${refundable.map(({ trx, sisa }) => `<option value="${trx.id}">${escapeHtml(trx.kode)} - ${escapeHtml(trx.namaPelanggan)} (sisa ${formatRp(sisa)})</option>`).join('')}
             </select>
           </div>
           <div class="form-row-2">
@@ -3970,7 +3997,7 @@ function renderLoginScreen() {
     <div class="login-shell">
       <div class="login-showcase">
         <div class="login-brand-row">
-          <img class="login-brand-logo" src="./assets/nasi-ayam.svg?v=20261201b" alt="" />
+          <img class="login-brand-logo" src="./assets/nasi-ayam.svg?v=20261201b" alt="" width="56" height="56" />
           <h1 class="login-brand-name">${escapeHtml(namaKedai)}</h1>
         </div>
       </div>
@@ -3995,8 +4022,9 @@ function renderLoginScreen() {
           </button>
         </form>
 
-        <div class="login-perm-box">
-          <span>⚠️ Karyawan hanya dapat mengakses website pada jam kerja <strong>${Store.LABEL_JAM_KERJA}</strong>.</span>
+        <div class="login-perm-box" style="display:flex;align-items:center;gap:8px;">
+          <span style="color:var(--warning);display:inline-flex;flex-shrink:0;">${svgIcon('alert', 16)}</span>
+          <span>Karyawan hanya dapat mengakses website pada jam kerja <strong>${Store.LABEL_JAM_KERJA}</strong>.</span>
         </div>
       </div>
     </div>
@@ -4007,7 +4035,7 @@ function renderLoginScreen() {
 function showAkunModal(akunId = null) {
   const existing = akunId ? (Store.data.akun || []).find((a) => a.id === Number(akunId)) : null;
   const isEdit = Boolean(existing);
-  openModal(isEdit ? `Edit Akun — ${existing.nama}` : 'Tambah Akun Pengguna', `
+  openModal(isEdit ? `Edit Akun: ${existing.nama}` : 'Tambah Akun Pengguna', `
     <form id="form-akun-item" class="form-grid" data-akun-id="${existing ? existing.id : ''}" novalidate>
       <div class="form-error" data-form-error hidden></div>
       <div class="field">
@@ -4195,7 +4223,7 @@ function renderPengaturan() {
               <label>Foto Profil Kedai</label>
               <div class="profil-foto-wrap">
                 <div class="profil-foto-preview">
-                  <img id="profil-foto-preview-img" src="${escapeHtml(profil.fotoProfil || './assets/nasi-ayam.svg?v=20261201b')}" alt="Foto Profil" />
+                  <img id="profil-foto-preview-img" src="${escapeHtml(profil.fotoProfil || './assets/nasi-ayam.svg?v=20261201b')}" alt="Foto Profil Kedai" width="80" height="80" />
                 </div>
                 <div class="profil-foto-actions">
                   <p class="profil-foto-hint">Foto ini tampil di sidebar samping nama kedai. Format: JPG, PNG, SVG, maks 2MB.</p>
@@ -4309,7 +4337,7 @@ function renderPengaturan() {
           </div>
           ${qrisAktif ? `
             <div class="qris-settings-preview">
-              <img src="${escapeHtml(pembayaran.qris.dataUrl)}" alt="Gambar QRIS toko" class="qris-image" />
+              <img src="${escapeHtml(pembayaran.qris.dataUrl)}" alt="Gambar QRIS toko" class="qris-image" width="200" height="200" />
               <div class="qris-meta">
                 <div><strong>${escapeHtml(pembayaran.qris.namaFile || 'Gambar QRIS')}</strong></div>
                 <div>Diunggah: ${escapeHtml(formatTanggal(pembayaran.qris.diunggahPada))}</div>
@@ -4428,7 +4456,7 @@ function renderPengaturan() {
             <div class="field">
               <label for="set-mode-tampilan">Kepadatan Tata Letak</label>
               <select id="set-mode-tampilan" class="select">
-                <option value="nyaman" ${ops.modeTampilan === 'nyaman' ? 'selected' : ''}>Nyaman (Spasi Lega — Standar)</option>
+                <option value="nyaman" ${ops.modeTampilan === 'nyaman' ? 'selected' : ''}>Nyaman (Spasi Lega, Standar)</option>
                 <option value="padat" ${ops.modeTampilan === 'padat' ? 'selected' : ''}>Padat (Ringkas untuk Layar Kecil)</option>
               </select>
             </div>
@@ -4921,10 +4949,26 @@ function bindGlobalEvents() {
     }
   });
 
-  // Modal close
+  // Modal close & Keyboard Escape support (R-26, R-32)
   document.getElementById('btn-close-modal')?.addEventListener('click', closeModal);
   elModalOverlay?.addEventListener('click', (e) => {
     if (e.target === elModalOverlay) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (elModalOverlay && !elModalOverlay.classList.contains('hidden')) {
+      closeModal();
+      return;
+    }
+    if (state.notifOpen) {
+      state.notifOpen = false;
+      updateTopbarNotifications();
+      document.getElementById('topbar-notif-btn')?.focus();
+      return;
+    }
+    if (elSidebar && elSidebar.classList.contains('open')) {
+      toggleSidebar(false);
+    }
   });
 
   // Reset data awal & Logout
