@@ -1902,22 +1902,20 @@ function renderDashboard() {
   const showWeather = ops.tampilkanTipsCuaca !== false;
 
   return `
-    <!-- Sambutan & Cuaca Real-Time -->
+    <!-- Ringkasan Shift & Cuaca Real-Time -->
     <section class="hero-grid" ${!showWeather ? 'style="grid-template-columns:1fr;"' : ''}>
       <div class="welcome-card">
         <div class="welcome-badge">${escapeHtml(getGreetingByHour())} · ${escapeHtml(todayLabel)}</div>
-        <h2 class="welcome-title">Selamat Datang di ${escapeHtml(namaKedai)}</h2>
+        <h2 class="welcome-title">Ringkasan Shift ${escapeHtml(namaKedai)}</h2>
         <p class="welcome-desc">
-          Masuk sebagai <strong>${escapeHtml(state.session?.nama || 'Pengguna')}</strong>
-          (<span class="role-pill ${perms.isPemilik ? 'pemilik' : 'karyawan'}">${escapeHtml(getRoleLabel(state.session?.role))}</span>).
-          Pantau pesanan, pergerakan stok bahan baku, serta alur operasional kedai secara terpadu.
+          <strong>${escapeHtml(state.session?.nama || 'Pengguna')}</strong>
+          (<span class="role-pill ${perms.isPemilik ? 'pemilik' : 'karyawan'}">${escapeHtml(getRoleLabel(state.session?.role))}</span>) ·
+          ${dapurAktif.length} antrean dapur · ${belumBayar.length} menunggu bayar · ${lowStok.length} bahan menipis.
         </p>
         <div class="welcome-actions">
-          <button class="btn btn-primary btn-sm" data-nav="kasir">Buka Kasir &amp; Pesanan</button>
-          ${perms.scm ? `<button class="btn btn-outline btn-sm" data-nav="scm">Supplier &amp; Kontak</button>` : ''}
-          <button class="btn btn-outline btn-sm" data-nav="utang">Cek Utang Pelanggan</button>
-          <button class="btn btn-outline btn-sm" data-nav="dapur">Pantau Dapur (${dapurAktif.length})</button>
-          <button class="btn btn-outline btn-sm" data-nav="pengaturan">Pengaturan</button>
+          <button type="button" class="btn btn-primary btn-sm" data-nav="kasir">Catat Pesanan (Kasir)</button>
+          <button type="button" class="btn btn-outline btn-sm" data-nav="dapur">Antrean Dapur (${dapurAktif.length})</button>
+          ${lowStok.length > 0 ? `<button type="button" class="btn btn-outline btn-sm" data-nav="stok">Cek Stok Menipis (${lowStok.length})</button>` : ''}
         </div>
       </div>
 
@@ -2016,59 +2014,59 @@ function renderDashboard() {
 
     <!-- Ringkasan KPI Utama -->
     <div class="grid grid-kpi-6">
-      <div class="kpi-card accent-primary">
+      <div class="kpi-card kpi-card-lead">
         <span class="kpi-label">Penjualan Hari Ini</span>
         <span class="kpi-value primary">${formatRp(ringkasHari.omzetTransaksiLunas)}</span>
         <span class="kpi-foot">Total order masuk: ${formatRp(totalOrderHariIni)}</span>
       </div>
-      <div class="kpi-card accent-info">
-        <span class="kpi-label">Transaksi Hari Ini</span>
-        <span class="kpi-value info">${ringkasHari.jumlahTransaksi} Transaksi</span>
-        <span class="kpi-foot">${belumBayar.length} menunggu bayar · ${dapurAktif.length} diproses</span>
-      </div>
       ${perms.lihatLabaDashboard ? `
-        <div class="kpi-card accent-success">
+        <div class="kpi-card kpi-card-lead">
           <span class="kpi-label">Keuntungan Hari Ini</span>
           <span class="kpi-value ${ringkasHari.labaRugi >= 0 ? 'success' : 'danger'}">${formatRp(ringkasHari.labaRugi)}</span>
-          <span class="kpi-foot">Masuk ${formatRp(ringkasHari.pemasukan)} − Keluar ${formatRp(ringkasHari.pengeluaran + ringkasHari.totalKerugian)}</span>
+          <span class="kpi-foot">Masuk ${formatRp(ringkasHari.pemasukan)} - Keluar ${formatRp(ringkasHari.pengeluaran + ringkasHari.totalKerugian)}</span>
         </div>
       ` : `
-        <div class="kpi-card accent-success">
+        <div class="kpi-card kpi-card-lead">
           <span class="kpi-label">Antrean Dapur Aktif</span>
           <span class="kpi-value info">${dapurAktif.length} Pesanan</span>
           <span class="kpi-foot">Laba/Rugi hanya tampil untuk Pemilik</span>
         </div>
       `}
-      <div class="kpi-card accent-neutral">
-        <span class="kpi-label">Total Produk</span>
-        <span class="kpi-value">${totalProduk} Menu</span>
-        <span class="kpi-foot">${totalMakanan} Makanan · ${totalMinuman} Minuman</span>
+      <div class="kpi-card">
+        <span class="kpi-label">Transaksi Hari Ini</span>
+        <span class="kpi-value info">${ringkasHari.jumlahTransaksi} Transaksi</span>
+        <span class="kpi-foot">${belumBayar.length} menunggu bayar · ${dapurAktif.length} diproses</span>
       </div>
-      <div class="kpi-card accent-warning">
+      <div class="kpi-card">
         <span class="kpi-label">Stok Hampir Habis</span>
         <span class="kpi-value ${lowStok.length > 0 ? 'warning' : 'success'}">${lowStok.length} Bahan</span>
         <span class="kpi-foot">${lowStok.length > 0 ? escapeHtml(lowStok.slice(0, 2).map((s) => s.nama).join(', ')) : 'Semua stok aman'}</span>
       </div>
-      <div class="kpi-card accent-danger">
+      <div class="kpi-card">
         <span class="kpi-label">Utang Belum Lunas</span>
         <span class="kpi-value danger">${formatRp(utangStats.totalBelumLunas)}</span>
         <span class="kpi-foot">${utangStats.jumlahPelangganBelumLunas} pelanggan belum lunas</span>
       </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Total Produk</span>
+        <span class="kpi-value">${totalProduk} Menu</span>
+        <span class="kpi-foot">${totalMakanan} Makanan · ${totalMinuman} Minuman</span>
+      </div>
     </div>
 
-    <!-- Grafik Line Chart Tren Penjualan 1 Minggu & Arus Kas -->
+    <!-- Grafik Line Chart Omzet & Arus Kas 7 Hari Terakhir -->
     <div class="grid ${perms.keuangan || perms.lihatLabaDashboard ? 'grid-2' : ''}" style="margin-top:18px;">
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title"><span class="title-icon">${svgIcon('trending', 17)}</span>Tren Penjualan 1 Minggu</h2>
+            <h2 class="card-title">Omzet Lunas Harian (7 Hari Terakhir)</h2>
             <small class="card-sub">Total penjualan lunas 7 hari: <strong>${formatRp(totalPenjualanMinggu)}</strong></small>
           </div>
-          ${perms.laporan ? `<button class="btn btn-outline btn-sm" data-nav="laporan">Buka Laporan</button>` : ''}
+          ${perms.laporan ? `<button type="button" class="btn btn-outline btn-sm" data-nav="laporan">Buka Laporan</button>` : ''}
         </div>
         ${renderLineChartSvg(
           days.map((d) => d.label),
-          [{ name: 'Penjualan', color: '#c81e1e', data: days.map((d) => d.total) }],
+          [{ name: 'Penjualan', color: '#c9381d', data: days.map((d) => d.total) }],
           'sales7'
         )}
       </section>
@@ -2077,7 +2075,7 @@ function renderDashboard() {
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title"><span class="title-icon">${svgIcon('activity', 17)}</span>Grafik Arus Kas (7 Hari)</h2>
+              <h2 class="card-title">Arus Kas Masuk vs Keluar (7 Hari Terakhir)</h2>
               <small class="card-sub">
                 Masuk <strong style="color:var(--success);">${formatRp(totalMasukMinggu)}</strong> ·
                 Keluar <strong style="color:var(--danger);">${formatRp(totalKeluarMinggu)}</strong>
@@ -2091,7 +2089,7 @@ function renderDashboard() {
           ${renderLineChartSvg(
             arusHarian.map((a) => a.label),
             [
-              { name: 'Pemasukan', color: '#059669', data: arusHarian.map((a) => a.pemasukan) },
+              { name: 'Pemasukan', color: '#047857', data: arusHarian.map((a) => a.pemasukan) },
               { name: 'Pengeluaran', color: '#dc2626', data: arusHarian.map((a) => a.pengeluaran) },
             ],
             'cash7'
@@ -2104,8 +2102,8 @@ function renderDashboard() {
     <div class="grid grid-2" style="margin-top:18px;">
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title"><span class="title-icon">${svgIcon('award', 17)}</span>Produk Paling Laris</h2>
-          <button class="btn btn-outline btn-sm" data-nav="kasir">Lihat Katalog</button>
+          <h2 class="card-title">Produk Paling Laris</h2>
+          <button type="button" class="btn btn-outline btn-sm" data-nav="kasir">Lihat Katalog</button>
         </div>
         ${topMenus.length === 0 ? `
           <p style="color:var(--text-muted);margin:0;">Belum ada data penjualan menu.</p>
@@ -2139,8 +2137,8 @@ function renderDashboard() {
 
       <section class="card">
         <div class="card-header">
-          <h2 class="card-title"><span class="title-icon">${svgIcon('flame', 17)}</span>Antrean Dapur Saat Ini</h2>
-          <button class="btn btn-primary btn-sm" data-nav="dapur">Kelola Dapur</button>
+          <h2 class="card-title">Antrean Dapur Saat Ini</h2>
+          <button type="button" class="btn btn-primary btn-sm" data-nav="dapur">Kelola Dapur</button>
         </div>
         ${dapurAktif.length === 0 ? `
           <p style="color:var(--text-muted);margin:0;">Belum ada pesanan aktif di dapur. Buka Kasir untuk mencatat pesanan.</p>
@@ -2172,8 +2170,8 @@ function renderDashboard() {
     <!-- Aktivitas Keuangan Terbaru -->
     <section class="card" style="margin-top:18px;">
       <div class="card-header">
-        <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Aktivitas Keuangan Terbaru</h2>
-        <button class="btn btn-outline btn-sm" data-nav="keuangan">Lihat Semua</button>
+        <h2 class="card-title">Aktivitas Keuangan Terbaru</h2>
+        <button type="button" class="btn btn-outline btn-sm" data-nav="keuangan">Lihat Semua</button>
       </div>
       <div class="table-wrap">
         <table>

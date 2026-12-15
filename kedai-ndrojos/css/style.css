@@ -102,7 +102,7 @@ summary:focus-visible,
 .sidebar {
   width: 264px;
   flex-shrink: 0;
-  background: linear-gradient(165deg, #7c1411 0%, #991f14 100%);
+  background: #8b1812;
   color: #fff7f2;
   display: flex;
   flex-direction: column;
@@ -111,7 +111,7 @@ summary:focus-visible,
   top: 0;
   height: 100vh;
   z-index: 40;
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .sidebar a:focus-visible,
@@ -271,7 +271,7 @@ summary:focus-visible,
   background: rgba(255, 255, 255, 0.1);
 }
 
-/* ── Main Area & Topbar ────────────────────────────────────────────────────── */
+/* Main Area & Topbar */
 .main-area {
   flex: 1;
   min-width: 0;
@@ -280,10 +280,10 @@ summary:focus-visible,
 }
 
 .topbar {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 250, 246, 0.94);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
-  padding: 14px 26px;
+  padding: 12px 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -317,24 +317,31 @@ summary:focus-visible,
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
 .topbar-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  background: #ffffff;
+  gap: 6px;
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 6px 12px;
+  border-radius: 8px;
+  padding: 5px 10px;
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
-  box-shadow: var(--shadow-sm);
   line-height: 1.25;
+}
+
+#topbar-date,
+#topbar-clock {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  padding: 4px 6px;
 }
 
 .chip-icon {
@@ -505,16 +512,15 @@ summary:focus-visible,
   border: 1px solid #fecaca;
   background: var(--danger-soft);
   color: var(--danger);
-  border-radius: 999px;
-  padding: 6px 13px;
+  border-radius: 6px;
+  padding: 5px 11px;
   font-size: 0.8rem;
   font-weight: 700;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background 0.15s ease;
 }
 
 .notif-chip:hover {
   background: #fee2e2;
-  transform: translateY(-1px);
 }
 
 .notif-bell {
@@ -525,8 +531,8 @@ summary:focus-visible,
 .clock-chip {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 6px 13px;
+  border-radius: 6px;
+  padding: 5px 11px;
   font-size: 0.8rem;
   font-weight: 700;
   color: var(--text-muted);
@@ -540,7 +546,7 @@ summary:focus-visible,
   margin: 0 auto;
 }
 
-/* ── Dashboard Hero: Welcome & Weather ─────────────────────────────────────── */
+/* Dashboard Hero: Operational Brief & Weather */
 .hero-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -549,55 +555,41 @@ summary:focus-visible,
 }
 
 .welcome-card {
-  background: linear-gradient(135deg, #7c1411 0%, #a82415 100%);
+  background: #8b1812;
   color: #ffffff;
+  border: 1px solid #6f120d;
   border-radius: var(--radius);
-  padding: 22px 24px;
-  box-shadow: var(--shadow);
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 12px;
-  position: relative;
-  overflow: hidden;
-}
-
-.welcome-card::after {
-  content: '';
-  position: absolute;
-  right: -40px;
-  top: -40px;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(254, 202, 202, 0.2), transparent 70%);
-  pointer-events: none;
 }
 
 .welcome-badge {
   display: inline-flex;
   align-self: flex-start;
-  padding: 4px 11px;
-  border-radius: 999px;
+  padding: 3px 9px;
+  border-radius: 6px;
   font-size: 0.76rem;
   font-weight: 600;
-  background: rgba(0, 0, 0, 0.22);
-  color: #ffffff;
+  background: rgba(0, 0, 0, 0.24);
+  color: #fff1ea;
 }
 
 .welcome-title {
   margin: 0;
-  font-size: 1.48rem;
+  font-size: 1.38rem;
   font-weight: 800;
-  letter-spacing: -0.025em;
-  line-height: 1.2;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 
 .welcome-desc {
   margin: 0;
   font-size: 0.88rem;
   color: #fff1ea;
-  max-width: 58ch;
+  max-width: 56ch;
 }
 
 .welcome-actions {
@@ -607,9 +599,20 @@ summary:focus-visible,
   margin-top: 4px;
 }
 
+.welcome-actions .btn-primary {
+  background: #ffffff;
+  color: #8b1812;
+  border-color: #ffffff;
+}
+
+.welcome-actions .btn-primary:hover:not(:disabled) {
+  background: #fff1ea;
+  border-color: #fff1ea;
+}
+
 .welcome-actions .btn-outline {
-  background: rgba(0, 0, 0, 0.2);
-  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(0, 0, 0, 0.18);
+  border-color: rgba(255, 255, 255, 0.36);
   color: #ffffff;
 }
 
@@ -628,7 +631,6 @@ summary:focus-visible,
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px 20px;
-  box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -648,40 +650,46 @@ summary:focus-visible,
 }
 
 .weather-icon {
-  width: 54px;
-  height: 54px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, #eff6ff, #dbeafe);
-  color: #0284c7;
+  width: 50px;
+  height: 50px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  color: #0369a1;
   display: grid;
   place-items: center;
-  font-size: 1.85rem;
+  font-size: 1.75rem;
   flex-shrink: 0;
 }
 
 .weather-icon.weather-sun {
-  background: linear-gradient(135deg, #fffbeb, #fef3c7);
-  color: #f59e0b;
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #b45309;
 }
 
 .weather-icon.weather-cloud-sun {
-  background: linear-gradient(135deg, #fff7ed, #ffedd5);
-  color: #f59e0b;
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #c2410c;
 }
 
 .weather-icon.weather-cloud {
-  background: linear-gradient(135deg, #f8fafc, #e2e8f0);
-  color: #64748b;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
 }
 
 .weather-icon.weather-rain {
-  background: linear-gradient(135deg, #eff6ff, #dbeafe);
-  color: #0284c7;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #0369a1;
 }
 
 .weather-icon.weather-storm {
-  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
-  color: #4f46e5;
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
 }
 
 .weather-loc {
@@ -739,7 +747,7 @@ summary:focus-visible,
   gap: 3px;
 }
 
-/* ── Notification Element ──────────────────────────────────────────────────── */
+/* Notification Panel */
 .notif-panel {
   border-radius: var(--radius);
   padding: 14px 18px;
@@ -751,17 +759,16 @@ summary:focus-visible,
   flex-wrap: wrap;
   background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-sm);
 }
 
 .notif-panel.has-alert {
+  border-color: #fca5a5;
   border-left: 4px solid var(--danger);
-  background: linear-gradient(90deg, #fff5f5 0%, #ffffff 35%);
+  background: #fffafa;
 }
 
 .notif-panel.is-clear {
-  border-left: 4px solid var(--success);
-  background: linear-gradient(90deg, #f0fdf4 0%, #ffffff 35%);
+  background: var(--surface);
 }
 
 .notif-panel-left {
@@ -827,8 +834,8 @@ summary:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
-  border-radius: 999px;
+  padding: 3px 9px;
+  border-radius: 6px;
   font-size: 0.77rem;
   background: var(--danger-soft);
   color: #991b1b;
@@ -853,13 +860,12 @@ summary:focus-visible,
   flex-wrap: wrap;
 }
 
-/* ── Common Components ─────────────────────────────────────────────────────── */
+/* Common Components */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 20px;
-  box-shadow: var(--shadow);
   min-width: 0;
 }
 
@@ -914,26 +920,17 @@ summary:focus-visible,
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--border-strong);
-  border-radius: var(--radius);
-  padding: 16px 18px;
-  box-shadow: var(--shadow);
+  border-radius: var(--radius-sm);
+  padding: 15px 17px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  gap: 4px;
 }
 
-.kpi-card:hover {
-  transform: translateY(-2px);
+.kpi-card.kpi-card-lead {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
 }
-
-.kpi-card.accent-primary { border-top-color: var(--primary); }
-.kpi-card.accent-success { border-top-color: var(--success); }
-.kpi-card.accent-warning { border-top-color: var(--warning); }
-.kpi-card.accent-danger  { border-top-color: var(--danger); }
-.kpi-card.accent-info    { border-top-color: var(--info); }
-.kpi-card.accent-neutral { border-top-color: #475569; }
 
 .kpi-label {
   font-size: 0.75rem;
@@ -1058,8 +1055,8 @@ summary:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
+  padding: 3px 8px;
+  border-radius: 6px;
   font-size: 0.74rem;
   font-weight: 700;
   white-space: nowrap;
@@ -1205,14 +1202,14 @@ summary:focus-visible,
 
 .tab-btn {
   min-height: 36px;
-  padding: 6px 15px;
-  border-radius: 999px;
+  padding: 6px 14px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--surface);
   font-weight: 600;
   font-size: 0.84rem;
   color: var(--text-muted);
-  transition: all 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .tab-btn:hover {
@@ -1224,7 +1221,6 @@ summary:focus-visible,
   background: var(--primary);
   color: #fff;
   border-color: var(--primary);
-  box-shadow: 0 2px 8px rgba(217, 72, 15, 0.25);
 }
 
 /* Tables (responsive horizontal scroll) */
@@ -1279,7 +1275,7 @@ tbody tr:hover td {
   white-space: nowrap;
 }
 
-/* ── Top Products List ─────────────────────────────────────────────────────── */
+/* Top Products List */
 .top-products-list {
   display: flex;
   flex-direction: column;
@@ -1351,18 +1347,18 @@ tbody tr:hover td {
 
 .progress-track {
   height: 6px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--border);
   overflow: hidden;
 }
 
 .progress-fill {
   height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #e8472a, #f97316);
+  border-radius: 4px;
+  background: var(--primary);
 }
 
-/* ── Kasir Layout ──────────────────────────────────────────────────────────── */
+/* Kasir Layout */
 .pos-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(330px, 1fr);
@@ -1408,7 +1404,7 @@ tbody tr:hover td {
 .menu-media {
   position: relative;
   height: 108px;
-  background: linear-gradient(135deg, #fff7f0 0%, #fff1ea 100%);
+  background: var(--surface-muted);
   border-bottom: 1px solid var(--border);
   display: grid;
   place-items: center;
@@ -1708,7 +1704,7 @@ tbody tr:hover td {
   border-color: var(--primary);
 }
 
-/* ── Pengaturan Pembayaran & Detail Pembayaran Kasir ───────────────────────── */
+/* Pengaturan Pembayaran & Detail Pembayaran Kasir */
 .payment-detail-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1842,7 +1838,7 @@ tbody tr:hover td {
   flex-wrap: wrap;
 }
 
-/* ── Profil Foto Upload ──────────────────────────────────────────────────────── */
+/* Profil Foto Upload */
 .profil-foto-wrap {
   display: flex;
   align-items: center;
@@ -2058,14 +2054,14 @@ tbody tr:hover td {
   }
 }
 
-/* ── Utang Pelanggan Toolbar ───────────────────────────────────────────────── */
+/* Utang Pelanggan Toolbar */
 .utang-toolbar {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-/* ── Kitchen Board ─────────────────────────────────────────────────────────── */
+/* Kitchen Board */
 .kitchen-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2117,7 +2113,7 @@ tbody tr:hover td {
   font-weight: 600;
 }
 
-/* ── Mini Bar Charts ───────────────────────────────────────────────────────── */
+/* Mini Bar Charts */
 .chart-legend {
   display: flex;
   align-items: center;
@@ -2189,18 +2185,18 @@ tbody tr:hover td {
 
 .chart-bar {
   width: 100%;
-  background: linear-gradient(180deg, #f97316, #e8472a);
-  border-radius: 7px 7px 0 0;
+  background: var(--primary);
+  border-radius: 5px 5px 0 0;
   min-height: 4px;
   transition: height 0.25s ease;
 }
 
 .chart-bar.income {
-  background: linear-gradient(180deg, #34d399, #059669);
+  background: var(--success);
 }
 
 .chart-bar.expense {
-  background: linear-gradient(180deg, #fb923c, #dc2626);
+  background: var(--danger);
 }
 
 .chart-label {
@@ -2210,7 +2206,7 @@ tbody tr:hover td {
   text-align: center;
 }
 
-/* ── Modal & Toast ─────────────────────────────────────────────────────────── */
+/* Modal & Toast */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -2302,7 +2298,7 @@ tbody tr:hover td {
   margin: 8px 0;
 }
 
-/* ── Mobile & Tablet Responsiveness ────────────────────────────────────────── */
+/* Mobile & Tablet Responsiveness */
 .mobile-only {
   display: none;
 }
@@ -2463,21 +2459,12 @@ tbody tr:hover td {
   }
 }
 
-/* ── Supplier, Kontak & Suggestion UI ─────────────────────────────────────── */
-#topbar-date {
-  border-color: var(--border);
-  background: #ffffff;
-  color: var(--text);
-  font-weight: 600;
-}
-
+/* Supplier, Kontak & Suggestion */
 .supplier-suggest-hero {
-  background: linear-gradient(135deg, #fff1ea 0%, #ffffff 55%);
-  border: 1px solid #fecaca;
-  border-left: 4px solid var(--primary);
+  background: var(--surface-muted);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 18px;
-  box-shadow: var(--shadow-sm);
   margin-bottom: 18px;
 }
 
@@ -2555,7 +2542,7 @@ tbody tr:hover td {
   }
 }
 
-/* ── Halaman Login (Karyawan & Pemilik) ───────────────────────────────────── */
+/* Halaman Login (Karyawan & Pemilik) */
 .login-screen {
   min-height: 100vh;
   width: 100%;
@@ -2563,28 +2550,25 @@ tbody tr:hover td {
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 24px 16px;
-  background:
-    radial-gradient(circle at 12% 15%, rgba(249, 115, 22, 0.16), transparent 42%),
-    radial-gradient(circle at 88% 85%, rgba(220, 38, 38, 0.12), transparent 45%),
-    var(--bg);
+  background: var(--bg);
 }
 
 .login-shell {
   width: 100%;
-  max-width: 980px;
+  max-width: 960px;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.12fr);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
 .login-showcase {
   min-width: 0;
-  background: linear-gradient(155deg, #7c1411 0%, #a82415 100%);
+  background: #8b1812;
   color: #fff7f2;
   padding: 34px 30px;
   display: flex;
@@ -2765,7 +2749,7 @@ tbody tr:hover td {
   flex: 1 1 150px;
 }
 
-/* ── Active User Badges & Sidebar User Card ───────────────────────────────── */
+/* Active User Badges & Sidebar User Card */
 .sidebar-user-card {
   display: flex;
   align-items: center;
@@ -2830,8 +2814,8 @@ tbody tr:hover td {
 .role-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 6px;
   font-size: 0.72rem;
   font-weight: 700;
 }
@@ -2848,7 +2832,7 @@ tbody tr:hover td {
   border: 1px solid #fed7aa;
 }
 
-/* ── Fitur Pengaturan ─────────────────────────────────────────────────────── */
+/* Fitur Pengaturan */
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2975,8 +2959,8 @@ tbody tr:hover td {
   flex-wrap: wrap;
   padding: 16px;
   border-radius: var(--radius);
-  border: 1px solid #fecaca;
-  background: linear-gradient(135deg, #fff1ea 0%, #ffffff 70%);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-muted);
   margin-bottom: 16px;
 }
 
