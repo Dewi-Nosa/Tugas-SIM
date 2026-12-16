@@ -2853,7 +2853,9 @@ class KedaiStore {
 
   getSession() {
     try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      // Hapus sisa sesi localStorage lama agar setiap buka web baru wajib lewat halaman login.
+      try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch { /* abaikan */ }
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (!parsed || !parsed.token || !parsed.akunId || !['pemilik', 'karyawan'].includes(parsed.role)) {
@@ -2899,12 +2901,14 @@ class KedaiStore {
   }
 
   saveSession(session) {
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch { /* abaikan */ }
     return session;
   }
 
   clearSession() {
-    localStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch { /* abaikan */ }
   }
 
   hasPin(role) {
@@ -2968,7 +2972,7 @@ class KedaiStore {
 
     // Perbarui authSig sesi aktif bila pengguna mengubah sandinya sendiri
     try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : null;
       if (parsed && Number(parsed.akunId) === Number(akun.id) && parsed.token) {
         parsed.authSig = this._hitungSigSesi(akun, parsed.token);

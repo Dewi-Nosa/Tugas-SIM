@@ -11,9 +11,9 @@
 </head>
 <body>
   <!-- Halaman Login (Karyawan & Pemilik) -->
-  <section class="login-screen hidden" id="login-screen" aria-label="Halaman Login Kedai Ndrojos"></section>
+  <section class="login-screen" id="login-screen" aria-label="Halaman Login Kedai Ndrojos"></section>
 
-  <div class="app-shell" id="app-shell">
+  <div class="app-shell hidden" id="app-shell">
     <!-- Sidebar Navigasi (Desktop) & Drawer (Mobile) -->
     <aside class="sidebar" id="sidebar" aria-label="Navigasi Utama">
       <div class="brand">
@@ -165,7 +165,7 @@
   </div>
 
   <!-- Bottom Bar Cepat untuk HP -->
-  <nav class="mobile-bottom-nav" aria-label="Navigasi Cepat HP">
+  <nav class="mobile-bottom-nav hidden" aria-label="Navigasi Cepat HP">
     <button type="button" class="mbn-item active" data-view="dashboard" aria-label="Dashboard" aria-current="page" title="Dashboard">
       <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
     </button>
@@ -208,6 +208,6 @@
   <!-- Toast Notification -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=20261215a"></script>
+  <script type="module" src="./js/app.js?v=20261216a"></script>
 </body>
 </html>
