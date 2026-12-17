@@ -1,4 +1,5 @@
 import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261216a';
+import { buildDecisionBundle, renderDecisionECharts, disposeDecisionCharts } from './analytics.js?v=20261218';
 
 const VIEW_META = {
   dashboard: {
@@ -67,6 +68,7 @@ const state = {
   arusFilter: 'semua',
   laporanPeriode: 'semua',
   laporanSection: 'laba_rugi', // 'laba_rugi' | 'penjualan' | 'persediaan' | 'utang' | 'semua'
+  dashboardCrowdMode: 'hari', // 'hari' | 'jam'
   notifOpen: false,
   weather: {
     status: 'loading', // 'loading' | 'ready' | 'error'
@@ -2096,6 +2098,51 @@ function renderDashboard() {
           )}
         </section>
       ` : ''}
+    </div>
+
+    <!-- Rekomendasi Keputusan Otomatis & Grafik Pelengkap (Apache ECharts) -->
+    <section class="card decision-rec-card" aria-label="Rekomendasi Keputusan Otomatis">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('lightbulb', 17)}</span>Rekomendasi Keputusan Otomatis</h2>
+          <small class="card-sub">Dihitung langsung dari data stok, transaksi, dan metode pembayaran aktif</small>
+        </div>
+      </div>
+      <div class="rec-grid">
+        ${buildDecisionBundle(Store.data).recommendations.map((rec) => `
+          <article class="rec-item tone-${escapeHtml(rec.tone)}">
+            <div><span class="badge badge-${rec.tone === 'primary' ? 'info' : escapeHtml(rec.tone)}">${escapeHtml(rec.tag)}</span></div>
+            <div class="rec-title">${escapeHtml(rec.title)}</div>
+            <p class="rec-detail">${escapeHtml(rec.detail)}</p>
+          </article>
+        `).join('')}
+      </div>
+    </section>
+
+    <div class="grid grid-2" style="margin-top:18px;">
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('activity', 17)}</span>Pola Hari &amp; Jam Ramai</h2>
+            <small class="card-sub">Membantu jadwal staf dan persiapan stok sebelum jam sibuk</small>
+          </div>
+          <div class="tabs" style="margin:0;">
+            <button type="button" class="tab-btn ${state.dashboardCrowdMode === 'hari' ? 'active' : ''}" data-crowd-mode="hari">Per Hari</button>
+            <button type="button" class="tab-btn ${state.dashboardCrowdMode === 'jam' ? 'active' : ''}" data-crowd-mode="jam">Per Jam</button>
+          </div>
+        </div>
+        <div class="echarts-box" id="echarts-bar-keramaian" role="img" aria-label="Diagram batang pola hari dan jam ramai"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Komposisi Metode Pembayaran</h2>
+            <small class="card-sub">Perbandingan Tunai, QRIS, Transfer Bank, dan Piutang</small>
+          </div>
+        </div>
+        <div class="echarts-box" id="echarts-donut-bayar" role="img" aria-label="Diagram donat komposisi metode pembayaran"></div>
+      </section>
     </div>
 
     <!-- Produk Paling Laris & Antrean Dapur Saat Ini -->
@@ -4671,6 +4718,7 @@ function render() {
   }
 
   updateBadges();
+  disposeDecisionCharts();
   const views = {
     dashboard: renderDashboard,
     kasir: renderKasir,
@@ -4683,6 +4731,26 @@ function render() {
     pengaturan: renderPengaturan,
   };
   elContent.innerHTML = (views[state.view] || renderDashboard)();
+
+  if (state.view === 'dashboard') {
+    const mountCharts = () => {
+      const bundle = buildDecisionBundle(Store.data);
+      renderDecisionECharts(bundle, { crowdMode: state.dashboardCrowdMode });
+    };
+    requestAnimationFrame(mountCharts);
+    if (typeof window.echarts === 'undefined') {
+      let tries = 0;
+      const waitCdn = setInterval(() => {
+        tries += 1;
+        if (typeof window.echarts !== 'undefined' || tries >= 20) {
+          clearInterval(waitCdn);
+          if (typeof window.echarts !== 'undefined' && state.view === 'dashboard') {
+            mountCharts();
+          }
+        }
+      }, 250);
+    }
+  }
 }
 
 function addMenuToCart(menuId, delta) {
@@ -5011,6 +5079,11 @@ function bindGlobalEvents() {
     }
     if (target.dataset.kasirCat !== undefined) {
       state.kasirKategori = target.dataset.kasirCat;
+      render();
+      return;
+    }
+    if (target.dataset.crowdMode) {
+      state.dashboardCrowdMode = target.dataset.crowdMode === 'jam' ? 'jam' : 'hari';
       render();
       return;
     }
