@@ -59,6 +59,11 @@ const state = {
   arusFilter: 'semua',
   laporanPeriode: 'semua',
   laporanSection: 'laba_rugi', // 'laba_rugi' | 'penjualan' | 'persediaan' | 'utang' | 'semua'
+  laporanDari: '',
+  laporanSampai: '',
+  dashboardPeriode: '7hari', // '7hari' | '30hari' | 'bulan' | 'custom'
+  dashboardDari: '',
+  dashboardSampai: '',
   dashboardCrowdMode: 'hari', // 'hari' | 'jam'
   dapurRiwayatTab: 'semua', // 'semua' | 'selesai' | 'dibatalkan'
   dapurRiwayatCari: '',
@@ -844,64 +849,124 @@ async function fetchRealtimeWeather() {
 
 // ── SVG Line Chart Builder ────────────────────────────────────────────────────
 function renderLineChartSvg(labels, seriesList, uid = 'lc') {
-  const W = 520;
-  const H = 200;
-  const padL = 44;
-  const padR = 16;
-  const padT = 16;
-  const padB = 30;
+  const W = 560;
+  const H = 240;
+  const padL = 52;
+  const padR = 20;
+  const padT = 18;
+  const padB = 34;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const allValues = seriesList.flatMap((s) => s.data);
-  const maxVal = Math.max(10000, ...allValues);
+  const allValues = seriesList.flatMap((s) => s.data.map((v) => Number(v) || 0));
+  const rawMax = Math.max(0, ...allValues);
+  // Nice max for axis (keeps grid readable/proportional)
+  const niceMax = (() => {
+    if (rawMax <= 0) return 10000;
+    const pow = Math.pow(10, Math.floor(Math.log10(rawMax)));
+    const n = rawMax / pow;
+    const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return step * pow;
+  })();
+  const maxVal = Math.max(10000, niceMax);
   const n = Math.max(1, labels.length);
 
   const getX = (idx) => (n === 1 ? padL + plotW / 2 : padL + (idx / (n - 1)) * plotW);
-  const getY = (val) => padT + plotH - (Math.max(0, val) / maxVal) * plotH;
+  const getY = (val) => padT + plotH - (Math.max(0, Number(val) || 0) / maxVal) * plotH;
 
-  // 4 horizontal gridlines (0%, 33%, 66%, 100%)
-  const gridSteps = [0, 0.33, 0.66, 1];
+  const formatAxis = (val) => {
+    const v = Math.round(Number(val) || 0);
+    if (v === 0) return '0';
+    if (Math.abs(v) >= 1000000) {
+      const jt = v / 1000000;
+      return `${Number(jt.toFixed(jt >= 10 ? 0 : 1))}jt`;
+    }
+    if (Math.abs(v) >= 1000) {
+      const rb = v / 1000;
+      return `${Number(rb.toFixed(rb >= 100 ? 0 : 1))}rb`;
+    }
+    return String(v);
+  };
+
+  // 4 horizontal gridlines
+  const gridSteps = [0, 0.25, 0.5, 0.75, 1];
   const gridLines = gridSteps.map((ratio) => {
     const y = padT + plotH - ratio * plotH;
-    const val = Math.round(maxVal * ratio);
-    const labelTxt = val === 0 ? '0' : val >= 1000 ? `${Math.round(val / 1000)}rb` : String(val);
+    const val = maxVal * ratio;
     return `
-      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="lc-grid" />
-      <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" class="lc-axis-text">${labelTxt}</text>
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${(W - padR).toFixed(1)}" y2="${y.toFixed(1)}" class="lc-grid" stroke="${ratio === 0 ? '#d7dce2' : '#e7eaee'}" stroke-width="${ratio === 0 ? 1 : 1}" ${ratio === 0 ? '' : 'stroke-dasharray="4 4"'} />
+      <text x="${(padL - 10).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="lc-axis-text">${escapeHtml(formatAxis(val))}</text>
     `;
   }).join('');
 
   const defs = seriesList.map((s, si) => `
     <linearGradient id="${uid}-grad-${si}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${s.color}" stop-opacity="0.22" />
-      <stop offset="100%" stop-color="${s.color}" stop-opacity="0.01" />
+      <stop offset="0%" stop-color="${s.color}" stop-opacity="0.20" />
+      <stop offset="100%" stop-color="${s.color}" stop-opacity="0.02" />
     </linearGradient>
   `).join('');
 
+  const smoothPath = (pts) => {
+    if (!pts.length) return '';
+    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    const yMin = padT;
+    const yMax = padT + plotH;
+    const clampY = (y) => Math.min(yMax, Math.max(yMin, y));
+    let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || p2;
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+      d += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+    }
+    return d;
+  };
+
   const paths = seriesList.map((s, si) => {
-    const pts = s.data.map((v, i) => ({ x: getX(i), y: getY(v), v }));
-    const linePts = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const pts = s.data.map((v, i) => ({ x: getX(i), y: getY(v), v: Number(v) || 0 }));
+    const lineD = smoothPath(pts);
     const areaD = pts.length > 0
-      ? `M ${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} L ${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L ')} L ${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+      ? `${lineD} L ${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
       : '';
 
-    const dots = pts.map((p, i) => `
-      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="#ffffff" stroke="${s.color}" stroke-width="2.4">
-        <title>${escapeHtml(labels[i])} · ${escapeHtml(s.name)}: ${formatRp(p.v)}</title>
-      </circle>
-    `).join('');
+    // For long ranges, reduce dot density to keep chart readable
+    const showEvery = pts.length > 31 ? Math.ceil(pts.length / 12) : (pts.length > 14 ? 2 : 1);
+    const dots = pts.map((p, i) => {
+      const isLast = i === pts.length - 1;
+      const show = isLast || i % showEvery === 0;
+      if (!show) {
+        // Keep a tiny transparent hit target for tooltip
+        return `
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="transparent" stroke="transparent">
+        <title>${escapeHtml(labels[i] || '')} - ${escapeHtml(s.name)}: ${formatRp(p.v)}</title>
+      </circle>`;
+      }
+      return `
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#ffffff" stroke="${s.color}" stroke-width="2">
+        <title>${escapeHtml(labels[i] || '')} - ${escapeHtml(s.name)}: ${formatRp(p.v)}</title>
+      </circle>`;
+    }).join('');
 
     return `
       ${areaD ? `<path d="${areaD}" fill="url(#${uid}-grad-${si})" />` : ''}
-      <polyline points="${linePts}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
       ${dots}
     `;
   }).join('');
 
-  const xLabels = labels.map((lbl, i) => `
-    <text x="${getX(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="lc-axis-text">${escapeHtml(lbl)}</text>
-  `).join('');
+  // X labels: thin out when there are many points
+  const labelEvery = n > 31 ? Math.ceil(n / 10) : (n > 14 ? 2 : 1);
+  const xLabels = labels.map((lbl, i) => {
+    const isLast = i === n - 1;
+    if (!isLast && i % labelEvery !== 0) return '';
+    return `
+    <text x="${getX(i).toFixed(1)}" y="${(H - 8).toFixed(1)}" text-anchor="middle" class="lc-axis-text">${escapeHtml(lbl)}</text>`;
+  }).join('');
 
   return `
     <div class="line-chart-wrap">
@@ -915,7 +980,7 @@ function renderLineChartSvg(labels, seriesList, uid = 'lc') {
   `;
 }
 
-// ── Image Helper (Upload ke Supabase Object Storage & Fallback Lokal) ─────────
+// ── Image Helper (Upload ke Supabase Object Storage & Fallback Lokal) ──────────
 function validateImageUploadFile(file) {
   if (!file) throw new Error('File gambar tidak ditemukan.');
   const mime = String(file.type || '').toLowerCase();
@@ -1848,7 +1913,6 @@ function renderDashboard() {
   const dapurAktif = Store.getPesananDapurAktif();
   const belumBayar = Store.getPesananBelumBayar();
   const topMenus = Store.getTopMenus(5, 'semua');
-  const arusHarian = Store.getArusKasHarian(7);
   const supplierSuggest = Store.getSupplierSuggestions();
   const topSupplier = supplierSuggest.topRecommendation;
 
@@ -1857,24 +1921,31 @@ function renderDashboard() {
   const totalMinuman = totalProduk - totalMakanan;
   const totalOrderHariIni = ringkasHari.trxFiltered.reduce((s, t) => s + t.total, 0);
 
-  // Data grafik tren penjualan 7 hari terakhir (Line Chart)
-  const days = [];
-  const now = new Date();
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const key = d.toDateString();
-    const total = Store.data.transaksi
-      .filter((t) => new Date(t.tanggal).toDateString() === key && normalizeStatusBayar(t.statusBayar) === 'lunas')
-      .reduce((s, t) => s + t.total, 0);
-    days.push({
-      label: d.toLocaleDateString('id-ID', { weekday: 'short' }),
-      total,
-    });
-  }
+  // Periode grafik dashboard (terhubung ke filter Laporan saat "Lihat Laporan" diklik)
+  const periodeGrafik = ['7hari', '30hari', 'bulan', 'custom'].includes(state.dashboardPeriode)
+    ? state.dashboardPeriode
+    : '7hari';
+  const periodeLabelMap = {
+    '7hari': '7 Hari Terakhir',
+    '30hari': '30 Hari Terakhir',
+    'bulan': 'Bulan Ini',
+    'custom': 'Rentang Tanggal',
+  };
+  const periodeLabel = periodeLabelMap[periodeGrafik] || '7 Hari Terakhir';
+  const chartOpts = periodeGrafik === 'bulan'
+    ? { mode: 'bulan' }
+    : periodeGrafik === 'custom'
+      ? { mode: 'custom', dari: state.dashboardDari, sampai: state.dashboardSampai }
+      : {};
+  const chartDays = periodeGrafik === '30hari' ? 30 : 7;
+  const arusHarian = Store.getArusKasHarian(chartDays, chartOpts);
+  const days = arusHarian.map((a) => ({ label: a.label, total: a.penjualan }));
+
   const totalPenjualanMinggu = days.reduce((s, d) => s + d.total, 0);
   const totalMasukMinggu = arusHarian.reduce((s, a) => s + a.pemasukan, 0);
   const totalKeluarMinggu = arusHarian.reduce((s, a) => s + a.pengeluaran, 0);
 
+  const now = new Date();
   const maxQtyLaris = Math.max(1, ...topMenus.map((m) => m.qty));
   const w = state.weather;
   const weatherAdvice = getWeatherBusinessTips(w);
@@ -2045,15 +2116,45 @@ function renderDashboard() {
       </div>
     </div>
 
-    <!-- Grafik Line Chart Omzet & Arus Kas 7 Hari Terakhir -->
-    <div class="grid ${perms.keuangan || perms.lihatLabaDashboard ? 'grid-2' : ''}" style="margin-top:18px;">
+    <!-- Grafik Line Chart Omzet & Arus Kas -->
+    <section class="card no-print" style="margin-top:18px;margin-bottom:14px;">
+      <div class="card-header" style="margin-bottom:0;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('activity', 17)}</span>Periode Grafik Dashboard</h2>
+          <small class="card-sub">Filter ini berlaku untuk grafik omzet dan arus kas, serta diteruskan ke halaman Laporan.</small>
+        </div>
+        ${perms.laporan ? `<button type="button" class="btn btn-outline btn-sm" id="btn-dashboard-ke-laporan">Lihat Laporan</button>` : ''}
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;">
+        <div style="min-width:190px;">
+          <label for="dashboard-periode" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Periode</label>
+          <select id="dashboard-periode" class="input">
+            <option value="7hari" ${periodeGrafik === '7hari' ? 'selected' : ''}>7 Hari Terakhir</option>
+            <option value="30hari" ${periodeGrafik === '30hari' ? 'selected' : ''}>30 Hari Terakhir</option>
+            <option value="bulan" ${periodeGrafik === 'bulan' ? 'selected' : ''}>Bulan Ini</option>
+            <option value="custom" ${periodeGrafik === 'custom' ? 'selected' : ''}>Rentang Tanggal</option>
+          </select>
+        </div>
+        ${periodeGrafik === 'custom' ? `
+          <div style="min-width:160px;">
+            <label for="dashboard-dari" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Dari tanggal</label>
+            <input id="dashboard-dari" class="input" type="date" value="${escapeHtml(state.dashboardDari || '')}" />
+          </div>
+          <div style="min-width:160px;">
+            <label for="dashboard-sampai" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Sampai tanggal</label>
+            <input id="dashboard-sampai" class="input" type="date" value="${escapeHtml(state.dashboardSampai || '')}" />
+          </div>
+        ` : ''}
+      </div>
+    </section>
+
+    <div class="grid ${perms.keuangan || perms.lihatLabaDashboard ? 'grid-2' : ''}" style="margin-top:0;">
       <section class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Omzet Lunas Harian (7 Hari Terakhir)</h2>
-            <small class="card-sub">Total penjualan lunas 7 hari: <strong>${formatRp(totalPenjualanMinggu)}</strong></small>
+            <h2 class="card-title">Omzet Lunas Harian (${escapeHtml(periodeLabel)})</h2>
+            <small class="card-sub">Total penjualan lunas: <strong>${formatRp(totalPenjualanMinggu)}</strong></small>
           </div>
-          ${perms.laporan ? `<button type="button" class="btn btn-outline btn-sm" data-nav="laporan">Buka Laporan</button>` : ''}
         </div>
         ${renderLineChartSvg(
           days.map((d) => d.label),
@@ -2066,9 +2167,10 @@ function renderDashboard() {
         <section class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Arus Kas Masuk vs Keluar (7 Hari Terakhir)</h2>
+              <h2 class="card-title">Arus Kas Masuk vs Keluar (${escapeHtml(periodeLabel)})</h2>
               <small class="card-sub">
-                Masuk <strong style="color:var(--success);">${formatRp(totalMasukMinggu)}</strong> ·
+                Masuk <strong style="color:var(--success);">${formatRp(totalMasukMinggu)}</strong>
+                &nbsp;•&nbsp;
                 Keluar <strong style="color:var(--danger);">${formatRp(totalKeluarMinggu)}</strong>
               </small>
             </div>
@@ -4095,11 +4197,21 @@ function renderLaporanUtangSection(utangStats) {
 }
 
 function renderLaporan() {
-  const r = Store.getRingkasanKeuangan(state.laporanPeriode);
+  const periode = ['hari', 'minggu', '30hari', 'bulan', 'semua', 'custom'].includes(state.laporanPeriode)
+    ? state.laporanPeriode
+    : 'semua';
+  const opts = { dari: state.laporanDari || '', sampai: state.laporanSampai || '' };
+  const r = Store.getRingkasanKeuangan(periode, opts);
   const lowStok = Store.getNotifikasiStok();
-  const topMenus = Store.getTopMenus(50, state.laporanPeriode);
+  const topMenus = Store.getTopMenus(50, periode, opts);
   const utangStats = Store.getStatistikUtang();
-  const arusHarian = Store.getArusKasHarian(7);
+  const chartOpts = periode === 'bulan'
+    ? { mode: 'bulan' }
+    : periode === 'custom'
+      ? { mode: 'custom', dari: opts.dari, sampai: opts.sampai }
+      : {};
+  const chartDays = periode === '30hari' ? 30 : periode === 'hari' ? 1 : 7;
+  const arusHarian = Store.getArusKasHarian(periode === 'semua' ? 7 : chartDays, chartOpts);
   const nilaiAsetStok = Store.data.stok.reduce((s, b) => s + (b.jumlah * (b.hargaBeli || 0)), 0);
 
   const sec = state.laporanSection;
@@ -4107,17 +4219,31 @@ function renderLaporan() {
   return `
     <div class="card no-print" style="margin-bottom:16px;">
       <div class="card-header" style="margin-bottom:12px;">
-        <div class="tabs" style="margin:0;">
-          <button class="tab-btn ${state.laporanPeriode === 'hari' ? 'active' : ''}" data-lap-periode="hari">Hari Ini</button>
-          <button class="tab-btn ${state.laporanPeriode === 'minggu' ? 'active' : ''}" data-lap-periode="minggu">7 Hari Terakhir</button>
-          <button class="tab-btn ${state.laporanPeriode === 'bulan' ? 'active' : ''}" data-lap-periode="bulan">Bulan Ini</button>
-          <button class="tab-btn ${state.laporanPeriode === 'semua' ? 'active' : ''}" data-lap-periode="semua">Semua Data</button>
+        <div class="tabs" style="margin:0;flex-wrap:wrap;">
+          <button class="tab-btn ${periode === 'hari' ? 'active' : ''}" data-lap-periode="hari">Hari Ini</button>
+          <button class="tab-btn ${periode === 'minggu' ? 'active' : ''}" data-lap-periode="minggu">7 Hari Terakhir</button>
+          <button class="tab-btn ${periode === '30hari' ? 'active' : ''}" data-lap-periode="30hari">30 Hari Terakhir</button>
+          <button class="tab-btn ${periode === 'bulan' ? 'active' : ''}" data-lap-periode="bulan">Bulan Ini</button>
+          <button class="tab-btn ${periode === 'custom' ? 'active' : ''}" data-lap-periode="custom">Rentang Tanggal</button>
+          <button class="tab-btn ${periode === 'semua' ? 'active' : ''}" data-lap-periode="semua">Semua Data</button>
         </div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-outline btn-sm" id="btn-export-csv">${svgIcon('download', 14)}<span>Ekspor CSV</span></button>
           <button class="btn btn-primary btn-sm" data-action="print-page">${svgIcon('printer', 14)}<span>Cetak Laporan</span></button>
         </div>
       </div>
+      ${periode === 'custom' ? `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
+          <div style="min-width:160px;">
+            <label for="laporan-dari" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Dari tanggal</label>
+            <input id="laporan-dari" class="input" type="date" value="${escapeHtml(state.laporanDari || '')}" />
+          </div>
+          <div style="min-width:160px;">
+            <label for="laporan-sampai" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Sampai tanggal</label>
+            <input id="laporan-sampai" class="input" type="date" value="${escapeHtml(state.laporanSampai || '')}" />
+          </div>
+        </div>
+      ` : ''}
 
       <div class="tabs" style="margin:0;" role="tablist" aria-label="Section Laporan">
         <button class="tab-btn ${sec === 'laba_rugi' ? 'active' : ''}" data-lap-section="laba_rugi">Laba Rugi &amp; Arus Kas</button>
@@ -5580,6 +5706,14 @@ function bindGlobalEvents() {
       showBayarUtangModal(target.dataset.openBayarUtang);
       return;
     }
+    if (target.id === 'btn-dashboard-ke-laporan') {
+      const map = { '7hari': 'minggu', '30hari': '30hari', 'bulan': 'bulan', 'custom': 'custom' };
+      state.laporanPeriode = map[state.dashboardPeriode] || 'minggu';
+      state.laporanDari = state.dashboardDari || '';
+      state.laporanSampai = state.dashboardSampai || '';
+      setView('laporan');
+      return;
+    }
     if (target.dataset.lapPeriode) {
       state.laporanPeriode = target.dataset.lapPeriode;
       render();
@@ -5816,6 +5950,36 @@ function bindGlobalEvents() {
 
   elContent.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.id === 'dashboard-periode') {
+      state.dashboardPeriode = t.value || '7hari';
+      render();
+      return;
+    }
+    if (t.id === 'dashboard-dari') {
+      state.dashboardDari = t.value || '';
+      render();
+      return;
+    }
+    if (t.id === 'dashboard-sampai') {
+      state.dashboardSampai = t.value || '';
+      render();
+      return;
+    }
+    if (t.id === 'laporan-periode-select') {
+      state.laporanPeriode = t.value || 'semua';
+      render();
+      return;
+    }
+    if (t.id === 'laporan-dari') {
+      state.laporanDari = t.value || '';
+      render();
+      return;
+    }
+    if (t.id === 'laporan-sampai') {
+      state.laporanSampai = t.value || '';
+      render();
+      return;
+    }
     if (t.dataset.editMinstok) {
       try {
         Store.updateBatasMinimum(t.dataset.editMinstok, t.value);

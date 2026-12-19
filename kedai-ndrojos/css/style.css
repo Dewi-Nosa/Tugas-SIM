@@ -2157,6 +2157,11 @@ tbody tr:hover td {
   color: var(--text-muted);
 }
 
+.line-chart-wrap { width: 100%; overflow-x: auto; }
+.line-chart-svg { width: 100%; height: auto; display: block; min-height: 180px; }
+.lc-axis-text { font-size: 10px; fill: #7a8694; font-family: inherit; }
+.lc-grid { shape-rendering: crispEdges; }
+
 .legend-dot {
   display: inline-block;
   width: 9px;

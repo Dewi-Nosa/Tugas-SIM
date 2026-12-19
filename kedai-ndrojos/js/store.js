@@ -123,7 +123,7 @@ function padCode(prefix, num) {
   return `${prefix}-${String(num).padStart(3, '0')}`;
 }
 
-function isInPeriod(iso, periode) {
+function isInPeriod(iso, periode, opts = {}) {
   if (!periode || periode === 'semua') return true;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return false;
@@ -133,10 +133,25 @@ function isInPeriod(iso, periode) {
   }
   if (periode === 'minggu') {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-    return d >= start;
+    start.setHours(0, 0, 0, 0);
+    return d >= start && d <= now;
+  }
+  if (periode === '30hari') {
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+    start.setHours(0, 0, 0, 0);
+    return d >= start && d <= now;
   }
   if (periode === 'bulan') {
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  }
+  if (periode === 'custom') {
+    const dari = opts.dari ? new Date(`${opts.dari}T00:00:00`) : null;
+    const sampai = opts.sampai ? new Date(`${opts.sampai}T23:59:59.999`) : null;
+    if (dari && Number.isNaN(dari.getTime())) return true;
+    if (sampai && Number.isNaN(sampai.getTime())) return true;
+    if (dari && d < dari) return false;
+    if (sampai && d > sampai) return false;
+    return Boolean(dari || sampai) ? true : true;
   }
   return true;
 }
@@ -903,27 +918,27 @@ class KedaiStore {
     };
   }
 
-  getRingkasanKeuangan(periode = 'semua') {
-    const arusFiltered = this.data.arusKas.filter((a) => isInPeriod(a.tanggal, periode));
+  getRingkasanKeuangan(periode = 'semua', opts = {}) {
+    const arusFiltered = this.data.arusKas.filter((a) => isInPeriod(a.tanggal, periode, opts));
     const pemasukan = arusFiltered
       .filter((a) => a.tipe === 'pemasukan')
       .reduce((sum, a) => sum + a.jumlah, 0);
     const pengeluaran = arusFiltered
       .filter((a) => a.tipe === 'pengeluaran')
       .reduce((sum, a) => sum + a.jumlah, 0);
-    const kerugianFiltered = this.data.kerugian.filter((k) => isInPeriod(k.tanggal, periode));
+    const kerugianFiltered = this.data.kerugian.filter((k) => isInPeriod(k.tanggal, periode, opts));
     const totalKerugian = kerugianFiltered.reduce((sum, k) => sum + k.nilai, 0);
 
     const piutangAktif = this.data.utang
       .filter((u) => !u.lunas)
       .reduce((sum, u) => sum + u.sisa, 0);
-    const utangPeriode = this.data.utang.filter((u) => isInPeriod(u.tanggal, periode));
+    const utangPeriode = this.data.utang.filter((u) => isInPeriod(u.tanggal, periode, opts));
 
-    const trxFiltered = this.data.transaksi.filter((t) => isInPeriod(t.tanggal, periode));
+    const trxFiltered = this.data.transaksi.filter((t) => isInPeriod(t.tanggal, periode, opts));
     const omzetTransaksiLunas = trxFiltered
       .filter((t) => isStatusLunas(t.statusBayar))
       .reduce((sum, t) => sum + t.total, 0);
-    const pembelianFiltered = this.data.pembelian.filter((po) => isInPeriod(po.tanggal, periode));
+    const pembelianFiltered = this.data.pembelian.filter((po) => isInPeriod(po.tanggal, periode, opts));
 
     return {
       pemasukan,
@@ -942,9 +957,9 @@ class KedaiStore {
     };
   }
 
-  getTopMenus(limit = 5, periode = 'semua') {
+  getTopMenus(limit = 5, periode = 'semua', opts = {}) {
     const trxList = this.data.transaksi.filter(
-      (t) => t.statusDapur !== 'dibatalkan' && isInPeriod(t.tanggal, periode)
+      (t) => t.statusDapur !== 'dibatalkan' && isInPeriod(t.tanggal, periode, opts)
     );
     const stats = new Map();
     for (const t of trxList) {
@@ -969,11 +984,34 @@ class KedaiStore {
       .slice(0, limit);
   }
 
-  getArusKasHarian(numDays = 7) {
+  getArusKasHarian(numDays = 7, opts = {}) {
     const now = new Date();
+    let start;
+    let end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    if (opts && opts.mode === 'bulan') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+    } else if (opts && opts.mode === 'custom') {
+      const dari = opts.dari ? new Date(`${opts.dari}T00:00:00`) : null;
+      const sampai = opts.sampai ? new Date(`${opts.sampai}T23:59:59.999`) : null;
+      start = (dari && !Number.isNaN(dari.getTime())) ? dari : new Date(now.getFullYear(), now.getMonth(), now.getDate() - (Number(numDays) || 7) + 1);
+      end = (sampai && !Number.isNaN(sampai.getTime())) ? sampai : end;
+      if (start > end) {
+        const tmp = start;
+        start = end;
+        end = tmp;
+      }
+    } else {
+      const days = Math.max(1, Number(numDays) || 7);
+      start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+    }
+    start.setHours(0, 0, 0, 0);
+
     const result = [];
-    for (let i = numDays - 1; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const cursor = new Date(start);
+    let guard = 0;
+    while (cursor <= end && guard < 370) {
+      const d = new Date(cursor);
       const key = d.toDateString();
       const pemasukan = this.data.arusKas
         .filter((a) => a.tipe === 'pemasukan' && new Date(a.tanggal).toDateString() === key)
@@ -989,13 +1027,19 @@ class KedaiStore {
             new Date(t.tanggal).toDateString() === key
         )
         .reduce((s, t) => s + t.total, 0);
+      const totalDays = Math.round((end - start) / 86400000) + 1;
+      const label = totalDays <= 14
+        ? d.toLocaleDateString('id-ID', { weekday: 'short' })
+        : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
       result.push({
-        label: d.toLocaleDateString('id-ID', { weekday: 'short' }),
+        label,
         tanggal: d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
         pemasukan,
         pengeluaran,
         penjualan,
       });
+      cursor.setDate(cursor.getDate() + 1);
+      guard += 1;
     }
     return result;
   }
