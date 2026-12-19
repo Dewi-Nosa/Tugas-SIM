@@ -2619,6 +2619,15 @@ function renderUtang() {
 }
 
 function renderDapur() {
+  const SELESAI_VISIBLE_MS = 60 * 60 * 1000;
+  const nowMs = Date.now();
+  const selesaiAtMs = (t) => {
+    const raw = t.waktu_selesai || t.waktu_dimasak || t.tanggal || '';
+    const ms = new Date(raw).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  const isSelesaiVisible = (t) => (nowMs - selesaiAtMs(t)) < SELESAI_VISIBLE_MS;
+
   const cols = [
     { key: 'antrean', keys: ['antrean'], label: 'Menunggu', badgeCls: 'badge-warning', next: 'dimasak', nextLabel: 'Mulai Proses' },
     { key: 'dimasak', keys: ['dimasak', 'siap'], label: 'Diproses', badgeCls: 'badge-info', next: 'selesai', nextLabel: 'Tandai Selesai' },
@@ -2637,6 +2646,7 @@ function renderDapur() {
       ${cols.map((col) => {
         const list = Store.data.transaksi
           .filter((t) => col.keys.includes(t.statusDapur))
+          .filter((t) => col.key !== 'selesai' || isSelesaiVisible(t))
           .slice(0, col.key === 'selesai' ? 6 : 25);
         return `
           <div class="kitchen-col">
@@ -2644,6 +2654,7 @@ function renderDapur() {
               <span>${col.label}</span>
               <span class="badge ${col.badgeCls}">${list.length}</span>
             </div>
+            ${col.key === 'selesai' ? `<div style="color:var(--text-muted);font-size:0.75rem;margin:-2px 0 10px;">Pesanan selesai otomatis hilang dari daftar setelah 1 jam (riwayat tetap tersimpan).</div>` : ''}
             ${list.length === 0 ? `<div style="color:var(--text-muted);font-size:0.84rem;">Tidak ada pesanan.</div>` : list.map((t) => {
               const sb = getLabelStatusBayar(t.statusBayar);
               const sd = getLabelStatusDapur(t.statusDapur);
@@ -6582,3 +6593,9 @@ Store.initRemoteSync().then((updated) => {
 });
 fetchRealtimeWeather();
 setInterval(fetchRealtimeWeather, 15 * 60 * 1000);
+// Auto-refresh Antrean Dapur: pesanan "Selesai" disembunyikan otomatis setelah 1 jam.
+setInterval(() => {
+  if (state.view === 'dapur' && state.session && elModalOverlay.classList.contains('hidden')) {
+    render();
+  }
+}, 30000);
