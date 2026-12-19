@@ -4305,8 +4305,14 @@ function renderLoginScreen() {
           </div>
           <div class="field">
             <label for="login-password">Kata Sandi</label>
-            <input id="login-password" class="input" type="password" autocomplete="current-password"
-              placeholder="Masukkan kata sandi" required />
+            <div class="password-input-wrap">
+              <input id="login-password" class="input password-input" type="password" autocomplete="current-password"
+                placeholder="Masukkan kata sandi" required />
+              <button type="button" class="password-toggle-btn" id="btn-toggle-login-password"
+                aria-label="Tampilkan kata sandi" aria-pressed="false" title="Tampilkan kata sandi">
+                ${svgIcon('eye', 18)}
+              </button>
+            </div>
           </div>
 
           <button type="submit" class="btn btn-primary btn-full" style="min-height:44px;font-size:0.95rem;">
@@ -5206,6 +5212,19 @@ function handleLoginSuccess(session) {
 
 function bindLoginEvents() {
   if (!elLoginScreen) return;
+
+  elLoginScreen.addEventListener('click', (e) => {
+    const toggleBtn = e.target.closest('#btn-toggle-login-password');
+    if (!toggleBtn) return;
+    const input = document.getElementById('login-password');
+    if (!input) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    toggleBtn.setAttribute('aria-pressed', String(show));
+    toggleBtn.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+    toggleBtn.title = show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi';
+    toggleBtn.innerHTML = svgIcon(show ? 'eyeOff' : 'eye', 18);
+  });
 
   elLoginScreen.addEventListener('submit', (e) => {
     e.preventDefault();
