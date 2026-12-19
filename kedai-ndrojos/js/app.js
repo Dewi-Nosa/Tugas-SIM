@@ -57,6 +57,7 @@ const state = {
   poItems: [],           // [{ bahanId, qty, hargaSatuan }]
   poCatatan: '',
   arusFilter: 'semua',
+  laporanArusFilter: 'semua',
   laporanPeriode: 'semua',
   laporanSection: 'laba_rugi', // 'laba_rugi' | 'penjualan' | 'persediaan' | 'utang' | 'semua'
   laporanDari: '',
@@ -3899,6 +3900,10 @@ function getRekapKategoriArus(arusFiltered) {
 function renderLaporanLabaRugiSection(r, arusHarian) {
   const rekap = getRekapKategoriArus(r.arusFiltered);
   const marginPct = r.pemasukan > 0 ? Math.round((r.labaRugi / r.pemasukan) * 100) : 0;
+  const arusTampil = r.arusFiltered.filter((a) => state.laporanArusFilter === 'semua' || a.tipe === state.laporanArusFilter);
+  const emptyArusMsg = state.laporanArusFilter === 'semua'
+    ? 'Belum ada arus kas pada periode ini.'
+    : `Belum ada transaksi ${state.laporanArusFilter} pada periode ini.`;
 
   return `
     <section class="card" style="margin-bottom:18px;">
@@ -3989,12 +3994,19 @@ function renderLaporanLabaRugiSection(r, arusHarian) {
       </div>
 
       <div style="margin-top:16px;">
-        <h3 class="card-title" style="margin-bottom:10px;">Rincian Transaksi Arus Kas (${r.arusFiltered.length})</h3>
+        <div class="card-header" style="margin-bottom:10px;">
+          <h3 class="card-title" style="margin:0;">Rincian Transaksi Arus Kas (${arusTampil.length})</h3>
+          <div class="tabs no-print" style="margin:0;">
+            <button type="button" class="tab-btn ${state.laporanArusFilter === 'semua' ? 'active' : ''}" data-laporan-arus-filter="semua">Semua</button>
+            <button type="button" class="tab-btn ${state.laporanArusFilter === 'pemasukan' ? 'active' : ''}" data-laporan-arus-filter="pemasukan">Pemasukan</button>
+            <button type="button" class="tab-btn ${state.laporanArusFilter === 'pengeluaran' ? 'active' : ''}" data-laporan-arus-filter="pengeluaran">Pengeluaran</button>
+          </div>
+        </div>
         <div class="table-wrap" style="max-height:260px;overflow-y:auto;">
           <table style="min-width:480px;">
             <thead><tr><th>Waktu</th><th>Kategori</th><th>Deskripsi</th><th class="num">Nominal</th></tr></thead>
             <tbody>
-              ${r.arusFiltered.length === 0 ? `<tr><td colspan="4" style="color:var(--text-muted);">Belum ada arus kas pada periode ini.</td></tr>` : r.arusFiltered.map((a) => `
+              ${arusTampil.length === 0 ? `<tr><td colspan="4" style="color:var(--text-muted);">${emptyArusMsg}</td></tr>` : arusTampil.map((a) => `
                 <tr>
                   <td>${escapeHtml(formatTanggal(a.tanggal))}</td>
                   <td>${escapeHtml(a.kategori)}</td>
@@ -5709,6 +5721,11 @@ function bindGlobalEvents() {
     }
     if (target.dataset.arusFilter) {
       state.arusFilter = target.dataset.arusFilter;
+      render();
+      return;
+    }
+    if (target.dataset.laporanArusFilter) {
+      state.laporanArusFilter = target.dataset.laporanArusFilter;
       render();
       return;
     }
