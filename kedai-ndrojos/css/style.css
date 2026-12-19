@@ -1595,6 +1595,13 @@ tbody tr:hover td {
 .cart-panel {
   position: sticky;
   top: 78px;
+  max-height: calc(100vh - 96px);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--surface-muted);
 }
 
 .cart-list {
@@ -1603,7 +1610,34 @@ tbody tr:hover td {
   gap: 8px;
   max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--surface-muted);
+  padding-right: 4px;
   margin: 10px 0;
+}
+
+.cart-panel::-webkit-scrollbar,
+.cart-list::-webkit-scrollbar {
+  width: 7px;
+}
+
+.cart-panel::-webkit-scrollbar-track,
+.cart-list::-webkit-scrollbar-track {
+  background: var(--surface-muted);
+  border-radius: 999px;
+}
+
+.cart-panel::-webkit-scrollbar-thumb,
+.cart-list::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+  border: 1px solid var(--surface-muted);
+}
+
+.cart-panel::-webkit-scrollbar-thumb:hover,
+.cart-list::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
 }
 
 .cart-item {
@@ -2327,6 +2361,10 @@ tbody tr:hover td {
   }
   .cart-panel {
     position: static;
+    max-height: none;
+    overflow-y: visible;
+    overscroll-behavior: auto;
+    scrollbar-gutter: auto;
   }
 }
 
