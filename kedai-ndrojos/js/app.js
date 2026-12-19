@@ -2472,7 +2472,7 @@ function renderKasir() {
     <section class="card" style="margin-top:18px;">
       <div class="card-header">
         <h2 class="card-title"><span class="title-icon">${svgIcon('clock', 17)}</span>Pesanan Menunggu Pembayaran (${pendingBayar.length})</h2>
-        <button class="btn btn-outline btn-sm" data-nav="dapur">Buka Papan Dapur</button>
+        <button class="btn btn-outline btn-sm" data-nav="dapur">Buka Antrean Dapur</button>
       </div>
       ${pendingBayar.length === 0 ? `
         <p style="color:var(--text-muted);margin:0;">Tidak ada pesanan yang menunggu pembayaran.</p>
