@@ -9,8 +9,8 @@
   --surface: #ffffff;
   --surface-muted: #fff7f0;
   --surface-subtle: #ffeadb;
-  --border: #f3d9c8;
-  --border-strong: #d99b76;
+  --border: #f0ded2;
+  --border-strong: #dfa684;
   --text: #2b1710;
   --text-muted: #6e4f3f;
   --primary: #c9381d;
@@ -3127,3 +3127,656 @@ body[data-density="padat"] .kpi-card {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ============================================================
+   UI Refresh — Modern clean workspace (identity retained)
+   Merah bata + krem + putih. Visual only; no logic changes.
+   ============================================================ */
+
+body {
+  background:
+    radial-gradient(circle at 12% -10%, rgba(201, 56, 29, 0.055), transparent 34%),
+    radial-gradient(circle at 96% 0%, rgba(217, 155, 118, 0.09), transparent 28%),
+    var(--bg);
+}
+
+/* Sidebar: softer depth, same structure/order */
+.sidebar {
+  background: linear-gradient(180deg, #8b1812 0%, #7c1410 100%);
+  box-shadow: 6px 0 22px rgba(43, 23, 16, 0.09);
+  border-right: 0;
+}
+
+.nav-item {
+  border-radius: 12px;
+  min-height: 46px;
+  margin-bottom: 2px;
+  color: rgba(255, 247, 242, 0.86);
+}
+
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.nav-item.active {
+  background: #fff7f2;
+  color: #8b1812;
+  box-shadow: 0 6px 16px rgba(43, 23, 16, 0.16);
+}
+
+.nav-item.active::before {
+  left: 5px;
+  width: 4px;
+  top: 12px;
+  bottom: 12px;
+}
+
+.nav-icon {
+  width: 24px;
+  font-size: 1.05rem;
+}
+
+/* Cards: lighter borders, consistent radius, natural elevation */
+.card,
+.kpi-card,
+.cart-panel,
+.kitchen-col,
+.order-ticket,
+.menu-card,
+.payment-detail-card,
+.setting-toggle-row,
+.account-card,
+.profile-summary-card,
+.rec-item,
+.top-product-item {
+  border: 1px solid rgba(223, 166, 132, 0.35);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.card {
+  padding: 22px;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.card:hover {
+  box-shadow: 0 8px 22px rgba(120, 53, 15, 0.08);
+}
+
+.card-header {
+  margin-bottom: 18px;
+}
+
+.card-title {
+  font-size: 1.08rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.card-sub {
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+/* KPI hierarchy */
+.kpi-card {
+  padding: 18px 19px;
+  gap: 7px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(120, 53, 15, 0.09);
+}
+
+.kpi-card.kpi-card-lead {
+  background: linear-gradient(135deg, #fff7f0 0%, #fff1ea 100%);
+  border-color: rgba(201, 56, 29, 0.22);
+}
+
+.kpi-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.055em;
+}
+
+.kpi-value {
+  font-size: 1.62rem;
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+}
+
+.kpi-foot {
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+/* Buttons: clear primary/secondary/danger, smooth affordance */
+.btn {
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 11px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.08s ease;
+}
+
+.btn-primary {
+  box-shadow: 0 6px 14px rgba(201, 56, 29, 0.2);
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 8px 18px rgba(201, 56, 29, 0.26);
+  transform: translateY(-1px);
+}
+
+.btn-outline {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.btn-outline:hover:not(:disabled) {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: rgba(201, 56, 29, 0.3);
+}
+
+.btn-danger {
+  box-shadow: 0 6px 14px rgba(220, 38, 38, 0.16);
+}
+
+.btn-sm {
+  min-height: 34px;
+  padding: 6px 12px;
+}
+
+.icon-btn {
+  border-radius: 11px;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+}
+
+.icon-btn:hover {
+  border-color: rgba(201, 56, 29, 0.3);
+  transform: translateY(-1px);
+}
+
+/* Inputs & forms */
+.input,
+.select,
+.textarea {
+  border-radius: 11px;
+  padding: 10px 12px;
+  border-color: rgba(223, 166, 132, 0.48);
+  background: rgba(255, 255, 255, 0.96);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--border-strong);
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px var(--primary-ring);
+  outline: none;
+}
+
+.field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* Tabs & badges */
+.tabs {
+  gap: 7px;
+}
+
+.tab-btn {
+  border-radius: 999px;
+  min-height: 36px;
+  padding: 6px 15px;
+  font-weight: 700;
+}
+
+.tab-btn:hover {
+  background: var(--primary-soft);
+  border-color: rgba(201, 56, 29, 0.24);
+  color: var(--primary);
+}
+
+.tab-btn.active {
+  box-shadow: 0 6px 14px rgba(201, 56, 29, 0.18);
+}
+
+.badge {
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 0.72rem;
+  letter-spacing: 0.01em;
+}
+
+/* Tables: fewer lines, calmer rows */
+.table-wrap {
+  border-color: rgba(223, 166, 132, 0.28);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+table {
+  min-width: 620px;
+}
+
+th,
+td {
+  padding: 12px 14px;
+  border-bottom-color: rgba(223, 166, 132, 0.2);
+  font-size: 0.86rem;
+}
+
+th {
+  background: linear-gradient(180deg, #fff7f0 0%, #fffaf6 100%);
+  color: #7d503f;
+  font-size: 0.72rem;
+  letter-spacing: 0.055em;
+}
+
+tbody tr:hover td {
+  background: #fff8f3;
+}
+
+/* Dashboard hero */
+.welcome-card {
+  background: linear-gradient(135deg, #8b1812 0%, #a22218 52%, #8b1812 100%);
+  border: 0;
+  border-radius: 20px;
+  box-shadow: 0 14px 30px rgba(139, 24, 18, 0.18);
+  position: relative;
+  overflow: hidden;
+}
+
+.welcome-card::after {
+  content: '';
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  right: -90px;
+  top: -110px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+  pointer-events: none;
+}
+
+.welcome-title {
+  font-size: 1.5rem;
+}
+
+.welcome-badge {
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-weight: 700;
+}
+
+.weather-card,
+.notif-panel {
+  border: 1px solid rgba(223, 166, 132, 0.32);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Dashboard lists/recommendations */
+.top-product-item,
+.rec-item,
+.order-ticket,
+.cart-item {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.top-product-item:hover,
+.rec-item:hover,
+.order-ticket:hover,
+.cart-item:hover {
+  border-color: rgba(201, 56, 29, 0.26);
+  box-shadow: 0 8px 20px rgba(120, 53, 15, 0.08);
+  transform: translateY(-1px);
+}
+
+.rec-item {
+  background: linear-gradient(180deg, #ffffff 0%, #fffaf6 100%);
+}
+
+.rec-item.tone-danger { border-left-color: var(--danger); }
+.rec-item.tone-warning { border-left-color: var(--warning); }
+.rec-item.tone-success { border-left-color: var(--success); }
+.rec-item.tone-primary { border-left-color: var(--primary); }
+.rec-item.tone-info { border-left-color: var(--info); }
+
+/* Charts: lighter axes, calmer grid */
+.line-chart-svg {
+  min-height: 190px;
+}
+
+.lc-axis-text {
+  font-size: 10.5px;
+  fill: #8a6a5a;
+}
+
+.lc-grid {
+  opacity: 0.85;
+}
+
+.chart-legend {
+  font-size: 0.78rem;
+  color: #7d503f;
+}
+
+.legend-dot {
+  border-radius: 999px;
+}
+
+/* Modals/dialogs */
+.modal-card,
+.modal-backdrop > div,
+.login-card {
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(43, 23, 16, 0.24);
+}
+
+/* Responsive spacing */
+@media (max-width: 900px) {
+  .content {
+    padding: 18px 16px 34px;
+  }
+  .card {
+    padding: 18px;
+  }
+  .kpi-card {
+    padding: 15px 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .card {
+    padding: 16px;
+  }
+  .btn {
+    min-height: 38px;
+  }
+  .kpi-value {
+    font-size: 1.42rem;
+  }
+}
+
+
+/* ============================================================
+   UI Refresh Lanjutan — Modul Operasional直到 Pengaturan
+   Visual only; struktur/order menu dan logika tidak diubah.
+   ============================================================ */
+
+/* Kasir & Pesanan */
+.pos-layout {
+  gap: 20px;
+  align-items: start;
+}
+
+.menu-grid {
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 14px;
+}
+
+.menu-card {
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #fffdfb 100%);
+}
+
+.menu-card:hover {
+  border-color: rgba(201, 56, 29, 0.28);
+  box-shadow: 0 12px 26px rgba(120, 53, 15, 0.1);
+}
+
+.menu-media {
+  height: 118px;
+  border-bottom-color: rgba(223, 166, 132, 0.28);
+}
+
+.menu-body {
+  padding: 13px 14px 10px;
+}
+
+.menu-name {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.menu-cat {
+  font-size: 0.73rem;
+  letter-spacing: 0.03em;
+}
+
+.menu-price {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.cart-panel {
+  background: linear-gradient(180deg, #ffffff 0%, #fffaf6 100%);
+  padding: 18px;
+  border-radius: 18px;
+  position: sticky;
+  top: 16px;
+}
+
+.cart-item {
+  border: 1px solid rgba(223, 166, 132, 0.25);
+  border-radius: 13px;
+  background: #ffffff;
+  padding: 11px 12px;
+}
+
+.total-box {
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff7f0 0%, #fff1ea 100%);
+  border: 1px solid rgba(201, 56, 29, 0.16);
+  padding: 14px 16px;
+}
+
+.total-big {
+  font-size: 1.35rem;
+  letter-spacing: -0.025em;
+}
+
+.payment-method-grid {
+  gap: 8px;
+}
+
+.payment-pill {
+  border-radius: 12px;
+  font-weight: 700;
+  min-height: 44px;
+}
+
+.payment-pill.active {
+  box-shadow: 0 6px 16px rgba(201, 56, 29, 0.18);
+}
+
+.payment-detail-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fffaf6 100%);
+  padding: 16px;
+}
+
+.qris-box,
+.quick-cash {
+  border-radius: 14px;
+  background: var(--surface-muted);
+  border: 1px solid rgba(223, 166, 132, 0.3);
+}
+
+.empty-box {
+  border-radius: 14px;
+  background: var(--surface-muted);
+  border: 1px dashed rgba(223, 166, 132, 0.5);
+}
+
+/* Antrean Dapur */
+.kitchen-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.kitchen-col {
+  background: linear-gradient(180deg, #fff7f0 0%, #fffaf6 100%);
+  border-radius: 18px;
+  padding: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kitchen-col-head {
+  font-size: 0.96rem;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(223, 166, 132, 0.28);
+}
+
+.order-ticket {
+  border-radius: 14px;
+  padding: 13px 14px;
+  background: #ffffff;
+}
+
+.ticket-items {
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.ticket-note {
+  border-radius: 9px;
+  padding: 6px 9px;
+}
+
+/* Utang Pelanggan */
+.utang-toolbar {
+  gap: 14px;
+}
+
+.utang-toolbar .input,
+.utang-toolbar .select {
+  border-radius: 12px;
+}
+
+/* Stok / Supplier / Keuangan / Laporan: tabel & kartu ringkas */
+.table-wrap {
+  box-shadow: var(--shadow-sm);
+}
+
+table {
+  min-width: 640px;
+}
+
+th,
+td {
+  padding: 13px 15px;
+}
+
+tbody tr {
+  transition: background 0.14s ease;
+}
+
+tbody tr:hover td {
+  background: #fff8f3;
+}
+
+/* Progress stok */
+.progress-track {
+  border-radius: 999px;
+  background: #f5e7dd;
+  height: 7px;
+}
+
+.progress-fill {
+  border-radius: 999px;
+}
+
+/* Supplier cards & settings cards */
+.bank-settings-card,
+.bank-detail-card,
+.bank-primary-choice,
+.account-card,
+.profile-summary-card,
+.payment-empty-state,
+.qris-settings-preview {
+  border-radius: 16px;
+  box-shadow: var(--shadow-sm);
+}
+
+.bank-settings-card.utama {
+  border-color: rgba(201, 56, 29, 0.35);
+  background: linear-gradient(135deg, #fff7f0 0%, #ffffff 100%);
+}
+
+/* Form grid spacing */
+.form-grid {
+  gap: 14px;
+}
+
+.form-row-2 {
+  gap: 14px;
+}
+
+/* Laporan */
+.no-print .tabs {
+  border-radius: 999px;
+}
+
+.no-print .tab-btn {
+  font-size: 0.82rem;
+}
+
+/* Pengaturan */
+.settings-grid {
+  gap: 18px;
+}
+
+.setting-toggle-row {
+  background: linear-gradient(180deg, #ffffff 0%, #fffaf6 100%);
+  padding: 13px 15px;
+}
+
+.switch-control input {
+  border-color: rgba(223, 166, 132, 0.6);
+}
+
+/* Responsive lanjutan */
+@media (max-width: 1100px) {
+  .kitchen-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .pos-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cart-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 700px) {
+  .kitchen-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .menu-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .menu-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
