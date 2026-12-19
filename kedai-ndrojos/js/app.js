@@ -60,6 +60,9 @@ const state = {
   laporanPeriode: 'semua',
   laporanSection: 'laba_rugi', // 'laba_rugi' | 'penjualan' | 'persediaan' | 'utang' | 'semua'
   dashboardCrowdMode: 'hari', // 'hari' | 'jam'
+  dapurRiwayatTab: 'semua', // 'semua' | 'selesai' | 'dibatalkan'
+  dapurRiwayatCari: '',
+  dapurRiwayatTanggal: '',
   notifOpen: false,
   weather: {
     status: 'loading', // 'loading' | 'ready' | 'error'
@@ -2633,9 +2636,71 @@ function renderDapur() {
     { key: 'dimasak', keys: ['dimasak', 'siap'], label: 'Diproses', badgeCls: 'badge-info', next: 'selesai', nextLabel: 'Tandai Selesai' },
     { key: 'selesai', keys: ['selesai'], label: 'Selesai', badgeCls: 'badge-success', next: null, nextLabel: '' },
   ];
-  const batalList = Store.data.transaksi
-    .filter((t) => t.statusDapur === 'dibatalkan')
-    .slice(0, 8);
+
+  // Riwayat antrean: selesai + dibatalkan (menunggu/diproses tidak masuk).
+  const riwayatSemua = Store.data.transaksi
+    .filter((t) => t.statusDapur === 'selesai' || t.statusDapur === 'dibatalkan')
+    .sort((a, b) => {
+      const ta = new Date(a.tanggalBatal || a.waktu_selesai || a.tanggal || 0).getTime();
+      const tb = new Date(b.tanggalBatal || b.waktu_selesai || b.tanggal || 0).getTime();
+      return tb - ta;
+    });
+  const riwayatSelesai = riwayatSemua.filter((t) => t.statusDapur === 'selesai');
+  const riwayatBatal = riwayatSemua.filter((t) => t.statusDapur === 'dibatalkan');
+
+  const tabAktif = ['semua', 'selesai', 'dibatalkan'].includes(state.dapurRiwayatTab)
+    ? state.dapurRiwayatTab
+    : 'semua';
+  const cari = (state.dapurRiwayatCari || '').trim().toLowerCase();
+  const filterTanggal = state.dapurRiwayatTanggal || ''; // YYYY-MM-DD
+
+  const riwayatByTab = tabAktif === 'selesai'
+    ? riwayatSelesai
+    : tabAktif === 'dibatalkan'
+      ? riwayatBatal
+      : riwayatSemua;
+
+  const toLocalYmd = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+  const riwayatTanggalRef = (t) => (t.statusDapur === 'dibatalkan'
+    ? (t.tanggalBatal || t.tanggal || '')
+    : (t.waktu_selesai || t.tanggal || ''));
+
+  const riwayatList = riwayatByTab.filter((t) => {
+    const matchCari = !cari
+      || (t.kode || '').toLowerCase().includes(cari)
+      || (t.namaPelanggan || '').toLowerCase().includes(cari);
+    const matchTanggal = !filterTanggal || toLocalYmd(riwayatTanggalRef(t)) === filterTanggal;
+    return matchCari && matchTanggal;
+  });
+
+  const riwayatTabs = [
+    { key: 'semua', label: 'Semua', count: riwayatSemua.length },
+    { key: 'selesai', label: 'Selesai', count: riwayatSelesai.length },
+    { key: 'dibatalkan', label: 'Dibatalkan', count: riwayatBatal.length },
+  ];
+
+  const renderRiwayatDetail = (t) => {
+    const items = Array.isArray(t.items) ? t.items : [];
+    if (items.length === 0) return '<span style="color:var(--text-muted);">-</span>';
+    const preview = items.slice(0, 3).map((i) => `<li><strong>${Number(i.qty) || 0}×</strong> ${escapeHtml(i.nama || '-')}</li>`).join('');
+    const more = items.length > 3 ? `<li style="color:var(--text-muted);">+${items.length - 3} item lainnya</li>` : '';
+    return `<ul class="ticket-items" style="margin:0;">${preview}${more}</ul>`;
+  };
+
+  const renderRiwayatStatus = (t) => {
+    if (t.statusDapur === 'dibatalkan') {
+      return '<span class="badge badge-danger">Dibatalkan</span>';
+    }
+    return '<span class="badge badge-success">Selesai</span>';
+  };
 
   return `
     <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
@@ -2661,7 +2726,7 @@ function renderDapur() {
               return `
                 <article class="order-ticket">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                    <strong>${escapeHtml(t.kode)} · ${escapeHtml(t.namaPelanggan)}</strong>
+                    <strong>${escapeHtml(t.kode)} - ${escapeHtml(t.namaPelanggan)}</strong>
                     <span class="badge ${sb.cls}">${sb.text}</span>
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -2670,7 +2735,7 @@ function renderDapur() {
                     <span style="font-size:0.75rem;color:var(--text-muted);">${escapeHtml(formatTanggal(t.tanggal))}</span>
                   </div>
                   <ul class="ticket-items">
-                    ${t.items.map((i) => `<li><strong>${i.qty}×</strong> ${escapeHtml(i.nama)}</li>`).join('')}
+                    ${t.items.map((i) => `<li><strong>${i.qty}x</strong> ${escapeHtml(i.nama)}</li>`).join('')}
                   </ul>
                   ${t.catatan ? `<div class="ticket-note">Catatan: ${escapeHtml(t.catatan)}</div>` : ''}
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
@@ -2687,40 +2752,93 @@ function renderDapur() {
       }).join('')}
     </div>
 
-    ${batalList.length > 0 ? `
-      <section class="card" style="margin-top:18px;">
-        <div class="card-header">
-          <h2 class="card-title"><span class="title-icon">${svgIcon('alert', 17)}</span>Riwayat Pembatalan (${batalList.length})</h2>
+    <section class="card" style="margin-top:18px;">
+      <div class="card-header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h2 class="card-title"><span class="title-icon">${svgIcon('clock', 17)}</span>Riwayat Antrean</h2>
+          <small class="card-sub">Pesanan selesai dan dibatalkan tersimpan di sini (data tidak hilang saat refresh).</small>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Kode</th><th>Pelanggan</th><th>Waktu Batal</th><th>Jenis</th><th>Alasan</th><th>Stok</th></tr>
-            </thead>
-            <tbody>
-              ${batalList.map((t) => `
+      </div>
+
+      <div class="tabs" style="margin-bottom:12px;">
+        ${riwayatTabs.map((tab) => `
+          <button class="tab-btn ${tabAktif === tab.key ? 'active' : ''}" data-dapur-riwayat-tab="${tab.key}">
+            ${tab.label} (${tab.count})
+          </button>
+        `).join('')}
+      </div>
+
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
+        <div style="flex:1 1 220px;min-width:200px;">
+          <label for="dapur-riwayat-search" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Cari kode / nama pelanggan</label>
+          <input id="dapur-riwayat-search" class="input" type="search" placeholder="Contoh: TRX-001 atau Budi" value="${escapeHtml(state.dapurRiwayatCari || '')}" />
+        </div>
+        <div style="flex:0 0 180px;min-width:160px;">
+          <label for="dapur-riwayat-tanggal" style="display:block;font-size:0.78rem;color:var(--text-muted);margin-bottom:4px;">Filter tanggal</label>
+          <input id="dapur-riwayat-tanggal" class="input" type="date" value="${escapeHtml(filterTanggal)}" />
+        </div>
+        ${(cari || filterTanggal) ? `
+          <div style="flex:0 0 auto;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-dapur-riwayat-reset">Reset Filter</button>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Kode</th>
+              <th>Pelanggan</th>
+              <th>Tanggal &amp; Waktu</th>
+              <th>Detail Pesanan</th>
+              <th>Status</th>
+              <th>Info Pembatalan</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${riwayatList.length === 0 ? `
+              <tr>
+                <td colspan="6" style="text-align:center;color:var(--text-muted);padding:18px;">
+                  ${riwayatSemua.length === 0
+                    ? 'Belum ada riwayat antrean.'
+                    : 'Tidak ada data yang cocok dengan filter.'}
+                </td>
+              </tr>
+            ` : riwayatList.map((t) => {
+              const waktuRiwayat = riwayatTanggalRef(t);
+              const isBatal = t.statusDapur === 'dibatalkan';
+              const jenisBatalLabel = (t.jenisBatal === 'sebelum_dimasak' || t.jenisBatal === 'sebelum_dimask')
+                ? 'Batal Sebelum Dimasak'
+                : 'Batal Setelah Dimasak';
+              return `
                 <tr>
-                  <td><strong>${escapeHtml(t.kode)}</strong></td>
-                  <td>${escapeHtml(t.namaPelanggan)}</td>
-                  <td>${escapeHtml(formatTanggal(t.tanggalBatal))}</td>
+                  <td><strong>${escapeHtml(t.kode || '-')}</strong></td>
+                  <td>${escapeHtml(t.namaPelanggan || '-')}</td>
+                  <td>${escapeHtml(waktuRiwayat ? formatTanggal(waktuRiwayat) : '-')}</td>
+                  <td>${renderRiwayatDetail(t)}</td>
+                  <td>${renderRiwayatStatus(t)}</td>
                   <td>
-                    <span class="badge badge-danger">
-                      ${(t.jenisBatal === 'sebelum_dimasak' || t.jenisBatal === 'sebelum_dimask') ? 'Batal Sebelum Dimasak' : 'Batal Setelah Dimasak'}
-                    </span>
-                  </td>
-                  <td>${escapeHtml(t.alasanBatal || '-')}</td>
-                  <td>
-                    <span class="badge ${t.stokKembali ? 'badge-success' : 'badge-muted'}">
-                      ${t.stokKembali ? 'Stok Kembali' : 'Tanpa Restock'}
-                    </span>
+                    ${isBatal ? `
+                      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-start;">
+                        <span class="badge badge-danger">${jenisBatalLabel}</span>
+                        <span style="font-size:0.8rem;"><strong>Alasan:</strong> ${escapeHtml(t.alasanBatal || '-')}</span>
+                        <span class="badge ${t.stokKembali ? 'badge-success' : 'badge-muted'}">
+                          ${t.stokKembali ? 'Stok Kembali' : 'Tanpa Restock'}
+                        </span>
+                      </div>
+                    ` : '<span style="color:var(--text-muted);">-</span>'}
                   </td>
                 </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    ` : ''}
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:10px;font-size:0.78rem;color:var(--text-muted);">
+        Menampilkan ${riwayatList.length} dari ${riwayatByTab.length} data${tabAktif !== 'semua' ? ` (tab ${tabAktif})` : ''}.
+      </div>
+    </section>
   `;
 }
 
@@ -5259,6 +5377,17 @@ function bindGlobalEvents() {
       showBatalPesananModal(target.dataset.dapurBatal);
       return;
     }
+    if (target.dataset.dapurRiwayatTab) {
+      state.dapurRiwayatTab = target.dataset.dapurRiwayatTab;
+      render();
+      return;
+    }
+    if (target.id === 'btn-dapur-riwayat-reset') {
+      state.dapurRiwayatCari = '';
+      state.dapurRiwayatTanggal = '';
+      render();
+      return;
+    }
     if (target.dataset.stokTab) {
       state.stokTab = target.dataset.stokTab;
       render();
@@ -5611,6 +5740,22 @@ function bindGlobalEvents() {
         restored.focus();
         restored.setSelectionRange(pos, pos);
       }
+      return;
+    }
+    if (t.id === 'dapur-riwayat-search') {
+      const pos = t.selectionStart;
+      state.dapurRiwayatCari = t.value;
+      render();
+      const restored = document.getElementById('dapur-riwayat-search');
+      if (restored) {
+        restored.focus();
+        restored.setSelectionRange(pos, pos);
+      }
+      return;
+    }
+    if (t.id === 'dapur-riwayat-tanggal') {
+      state.dapurRiwayatTanggal = t.value;
+      render();
       return;
     }
     if (t.id === 'kasir-pelanggan') {
