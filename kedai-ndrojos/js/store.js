@@ -935,7 +935,8 @@ class KedaiStore {
     const utangPeriode = this.data.utang.filter((u) => isInPeriod(u.tanggal, periode, opts));
 
     const trxFiltered = this.data.transaksi.filter((t) => isInPeriod(t.tanggal, periode, opts));
-    const omzetTransaksiLunas = trxFiltered
+    const trxAktif = trxFiltered.filter((t) => t.statusDapur !== 'dibatalkan');
+    const omzetTransaksiLunas = trxAktif
       .filter((t) => isStatusLunas(t.statusBayar))
       .reduce((sum, t) => sum + t.total, 0);
     const pembelianFiltered = this.data.pembelian.filter((po) => isInPeriod(po.tanggal, periode, opts));
@@ -947,19 +948,24 @@ class KedaiStore {
       labaRugi: pemasukan - pengeluaran - totalKerugian,
       piutangAktif,
       jumlahUtangAktif: this.data.utang.filter((u) => !u.lunas).length,
-      jumlahTransaksi: trxFiltered.length,
+      jumlahTransaksi: trxAktif.length,
       omzetTransaksiLunas,
       arusFiltered,
       kerugianFiltered,
       utangPeriode,
       trxFiltered,
+      trxAktif,
       pembelianFiltered,
     };
   }
 
   getTopMenus(limit = 5, periode = 'semua', opts = {}) {
+    const lunasOnly = Boolean(opts?.lunasOnly);
     const trxList = this.data.transaksi.filter(
-      (t) => t.statusDapur !== 'dibatalkan' && isInPeriod(t.tanggal, periode, opts)
+      (t) =>
+        t.statusDapur !== 'dibatalkan' &&
+        (!lunasOnly || isStatusLunas(t.statusBayar)) &&
+        isInPeriod(t.tanggal, periode, opts)
     );
     const stats = new Map();
     for (const t of trxList) {
@@ -991,6 +997,20 @@ class KedaiStore {
 
     if (opts && opts.mode === 'bulan') {
       start = new Date(now.getFullYear(), now.getMonth(), 1);
+    } else if (opts && opts.mode === 'semua') {
+      const defaultStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+      let earliest = defaultStart;
+      const dates = [
+        ...this.data.arusKas.map((a) => a.tanggal),
+        ...this.data.transaksi.map((t) => t.tanggal),
+      ];
+      for (const iso of dates) {
+        const dt = new Date(iso);
+        if (!Number.isNaN(dt.getTime()) && dt < earliest) {
+          earliest = dt;
+        }
+      }
+      start = new Date(earliest.getFullYear(), earliest.getMonth(), earliest.getDate());
     } else if (opts && opts.mode === 'custom') {
       const dari = opts.dari ? new Date(`${opts.dari}T00:00:00`) : null;
       const sampai = opts.sampai ? new Date(`${opts.sampai}T23:59:59.999`) : null;

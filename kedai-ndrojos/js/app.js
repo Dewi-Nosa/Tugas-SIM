@@ -1,4 +1,4 @@
-import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar } from './store.js?v=20261216a';
+import { Store, formatRp, formatTanggal, escapeHtml, roundQty, getStatusStok, normalizeStatusBayar, isStatusLunas } from './store.js?v=20261216a';
 import { buildDecisionBundle, renderDecisionECharts, disposeDecisionCharts } from './analytics.js?v=20261218';
 
 const VIEW_META = {
@@ -1912,14 +1912,14 @@ function renderDashboard() {
   const lowStok = Store.getNotifikasiStok();
   const dapurAktif = Store.getPesananDapurAktif();
   const belumBayar = Store.getPesananBelumBayar();
-  const topMenus = Store.getTopMenus(5, 'semua');
+  const topMenus = Store.getTopMenus(5, 'semua', { lunasOnly: true });
   const supplierSuggest = Store.getSupplierSuggestions();
   const topSupplier = supplierSuggest.topRecommendation;
 
   const totalProduk = Store.data.menu.length;
   const totalMakanan = Store.data.menu.filter((m) => (m.jenis || (m.kategori === 'Minuman' ? 'Minuman' : 'Makanan')) === 'Makanan').length;
   const totalMinuman = totalProduk - totalMakanan;
-  const totalOrderHariIni = ringkasHari.trxFiltered.reduce((s, t) => s + t.total, 0);
+  const totalOrderHariIni = ringkasHari.trxAktif.reduce((s, t) => s + t.total, 0);
 
   // Periode grafik dashboard (terhubung ke filter Laporan saat "Lihat Laporan" diklik)
   const periodeGrafik = ['7hari', '30hari', 'bulan', 'custom'].includes(state.dashboardPeriode)
@@ -2703,9 +2703,13 @@ function renderUtang() {
                 <td>${escapeHtml(u.rincianBarang || u.catatan || '-')}</td>
                 <td class="num">
                   <div><strong>${formatRp(u.jumlah)}</strong></div>
-                  ${!u.lunas ? `<small style="color:var(--danger);">Sisa: ${formatRp(u.sisa)}</small>` : `<small style="color:var(--success);">Terbayar penuh</small>`}
+                  ${u.dibatalkan
+                    ? `<small style="color:var(--text-muted);">Dibatalkan (Rp0)</small>`
+                    : !u.lunas
+                      ? `<small style="color:var(--danger);">Sisa: ${formatRp(u.sisa)}</small>`
+                      : `<small style="color:var(--success);">Terbayar penuh</small>`}
                 </td>
-                <td>${u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
+                <td>${u.dibatalkan ? '<span class="badge badge-muted">Dibatalkan</span>' : u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
                 <td>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                     ${!u.lunas
@@ -4008,7 +4012,8 @@ function renderLaporanLabaRugiSection(r, arusHarian) {
 
 function renderLaporanPenjualanSection(r, arusHarian, topMenus) {
   const trxNonBatal = r.trxFiltered.filter((t) => t.statusDapur !== 'dibatalkan');
-  const rataRata = trxNonBatal.length > 0 ? Math.round(r.omzetTransaksiLunas / trxNonBatal.length) : 0;
+  const trxLunas = trxNonBatal.filter((t) => isStatusLunas(t.statusBayar));
+  const rataRata = trxLunas.length > 0 ? Math.round(r.omzetTransaksiLunas / trxLunas.length) : 0;
 
   return `
     <section class="card" style="margin-bottom:18px;">
@@ -4186,7 +4191,7 @@ function renderLaporanUtangSection(utangStats) {
                 <td class="num">${formatRp(u.jumlah)}</td>
                 <td class="num">${formatRp(u.dibayar)}</td>
                 <td class="num"><strong>${formatRp(u.sisa)}</strong></td>
-                <td>${u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
+                <td>${u.dibatalkan ? '<span class="badge badge-muted">Dibatalkan</span>' : u.lunas ? '<span class="badge badge-success">Lunas</span>' : '<span class="badge badge-warning">Belum Lunas</span>'}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -4203,15 +4208,17 @@ function renderLaporan() {
   const opts = { dari: state.laporanDari || '', sampai: state.laporanSampai || '' };
   const r = Store.getRingkasanKeuangan(periode, opts);
   const lowStok = Store.getNotifikasiStok();
-  const topMenus = Store.getTopMenus(50, periode, opts);
+  const topMenus = Store.getTopMenus(50, periode, { ...opts, lunasOnly: true });
   const utangStats = Store.getStatistikUtang();
   const chartOpts = periode === 'bulan'
     ? { mode: 'bulan' }
-    : periode === 'custom'
-      ? { mode: 'custom', dari: opts.dari, sampai: opts.sampai }
-      : {};
+    : periode === 'semua'
+      ? { mode: 'semua' }
+      : periode === 'custom'
+        ? { mode: 'custom', dari: opts.dari, sampai: opts.sampai }
+        : {};
   const chartDays = periode === '30hari' ? 30 : periode === 'hari' ? 1 : 7;
-  const arusHarian = Store.getArusKasHarian(periode === 'semua' ? 7 : chartDays, chartOpts);
+  const arusHarian = Store.getArusKasHarian(chartDays, chartOpts);
   const nilaiAsetStok = Store.data.stok.reduce((s, b) => s + (b.jumlah * (b.hargaBeli || 0)), 0);
 
   const sec = state.laporanSection;
@@ -5816,7 +5823,10 @@ function bindGlobalEvents() {
       return;
     }
     if (target.id === 'btn-export-csv') {
-      const r = Store.getRingkasanKeuangan(state.laporanPeriode);
+      const r = Store.getRingkasanKeuangan(state.laporanPeriode, {
+        dari: state.laporanDari || '',
+        sampai: state.laporanSampai || '',
+      });
       const rows = [
         ['Waktu', 'Referensi', 'Tipe', 'Kategori', 'Deskripsi', 'Nominal'],
         ...r.arusFiltered.map((a) => [

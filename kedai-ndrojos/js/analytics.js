@@ -59,7 +59,7 @@ function computePaymentMix(transaksiList) {
     const metode = String(t.metodeBayar || '').toLowerCase();
     const total = Number(t.total) || 0;
 
-    if (status === 'kasbon' || status === 'belum_bayar' || metode === 'kasbon' || metode === 'belum_bayar') {
+    if (status === 'kasbon' || status === 'belum_bayar' || status === 'menunggu_konfirmasi') {
       buckets.piutang.count += 1;
       buckets.piutang.value += total;
     } else if (metode === 'qris') {
