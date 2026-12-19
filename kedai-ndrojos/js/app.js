@@ -3661,7 +3661,7 @@ function renderKeuangan() {
 
     <section class="card">
       <div class="card-header">
-        <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Buku Arus Kas Terintegrasi</h2>
+        <h2 class="card-title"><span class="title-icon">${svgIcon('card', 17)}</span>Buku Arus Kas</h2>
         <div class="tabs" style="margin:0;">
           <button class="tab-btn ${state.arusFilter === 'semua' ? 'active' : ''}" data-arus-filter="semua">Semua</button>
           <button class="tab-btn ${state.arusFilter === 'pemasukan' ? 'active' : ''}" data-arus-filter="pemasukan">Pemasukan</button>
