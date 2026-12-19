@@ -4,39 +4,30 @@ import { buildDecisionBundle, renderDecisionECharts, disposeDecisionCharts } fro
 const VIEW_META = {
   dashboard: {
     title: 'Dashboard Operasional',
-    subtitle: 'Ringkasan operasional, penjualan, stok, dan keuangan Kedai Ndrojos',
   },
   kasir: {
     title: 'Kasir & Pesanan',
-    subtitle: 'Kelola menu, catat pesanan, hitung total & pembayaran otomatis, lalu teruskan ke dapur',
   },
   utang: {
     title: 'Utang Pelanggan (Piutang & Kasbon)',
-    subtitle: 'Pantau piutang belum lunas, riwayat penagihan, dan catat kasbon pelanggan',
   },
   dapur: {
     title: 'Antrean Dapur',
-    subtitle: 'Pantau pesanan masuk agar tidak ada makanan yang terlewat saat ramai',
   },
   stok: {
     title: 'Manajemen Stok',
-    subtitle: 'Pantau persediaan real-time, pemakaian produksi, opname, dan notifikasi minimum',
   },
   scm: {
     title: 'Supplier & Pembelian',
-    subtitle: 'Suggestion supplier terbaik, kontak langsung, perbandingan harga, dan pembelian bahan baku',
   },
   keuangan: {
     title: 'Keuangan & Arus Kas',
-    subtitle: 'Pemasukan otomatis, pengeluaran operasional, serta catatan kerugian usaha',
   },
   laporan: {
     title: 'Laporan Terintegrasi',
-    subtitle: 'Laporan penjualan, persediaan, arus kas, utang pelanggan, dan laba/rugi usaha',
   },
   pengaturan: {
     title: 'Pengaturan Sistem & Akun',
-    subtitle: 'Kelola profil kedai, struk, akun, kata sandi, hak akses, dan cadangan data',
   },
 };
 
@@ -140,7 +131,6 @@ const elAppShell = document.getElementById('app-shell');
 const elMobileBottomNav = document.querySelector('.mobile-bottom-nav');
 const elContent = document.getElementById('app-content');
 const elPageTitle = document.getElementById('page-title');
-const elPageSubtitle = document.getElementById('page-subtitle');
 const elSidebar = document.getElementById('sidebar');
 const elBackdrop = document.getElementById('sidebar-backdrop');
 const elModalOverlay = document.getElementById('modal-overlay');
@@ -383,10 +373,6 @@ function setView(viewName) {
   } catch { /* abaikan jika sessionStorage dibatasi */ }
   state.notifOpen = false;
   elPageTitle.textContent = VIEW_META[viewName].title;
-  elPageSubtitle.textContent =
-    viewName === 'dashboard'
-      ? `Ringkasan operasional, penjualan, stok, dan keuangan ${Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos'}`
-      : VIEW_META[viewName].subtitle;
 
   document.querySelectorAll('.nav-item, .mbn-item').forEach((btn) => {
     const isActive = btn.dataset.view === viewName;
@@ -2643,8 +2629,7 @@ function renderDapur() {
     .slice(0, 8);
 
   return `
-    <div class="banner banner-info">
-      <div><strong>Alur Dapur (wajib berurutan):</strong> Menunggu → Diproses → Selesai. Status tidak boleh dilompati; pembatalan sebelum dimasak mengembalikan stok, pembatalan setelah dimasak tidak.</div>
+    <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
       <button class="btn btn-primary btn-sm" data-nav="kasir">${svgIcon('plus', 14)}<span>Catat Pesanan Baru</span></button>
     </div>
 
@@ -4708,10 +4693,6 @@ function render() {
   }
   if (VIEW_META[state.view]) {
     elPageTitle.textContent = VIEW_META[state.view].title;
-    elPageSubtitle.textContent =
-      state.view === 'dashboard'
-        ? `Ringkasan operasional, penjualan, stok, dan keuangan ${Store.data?.pengaturan?.profil?.namaKedai || 'Kedai Ndrojos'}`
-        : VIEW_META[state.view].subtitle;
     document.querySelectorAll('.nav-item, .mbn-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.view === state.view);
     });
