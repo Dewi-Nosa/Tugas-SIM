@@ -2385,7 +2385,7 @@ function renderKasir() {
             </div>
           ` : ''}
           <div class="field">
-            <label for="kasir-catatan">Catatan Dapur (opsional)</label>
+            <label for="kasir-catatan">Catatan (opsional)</label>
             <input id="kasir-catatan" class="input" placeholder="Contoh: Pedas sedang, nasi pisah"
               value="${escapeHtml(state.kasirCatatan)}" />
           </div>
