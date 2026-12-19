@@ -4345,6 +4345,11 @@ function renderLoginScreen() {
 function showAkunModal(akunId = null) {
   const existing = akunId ? (Store.data.akun || []).find((a) => a.id === Number(akunId)) : null;
   const isEdit = Boolean(existing);
+  const selectedJabatan = existing?.jabatan === 'Pemilik Usaha'
+    ? 'Pemilik Usaha'
+    : (existing?.jabatan === 'Karyawan'
+      ? 'Karyawan'
+      : (existing?.role === 'pemilik' ? 'Pemilik Usaha' : 'Karyawan'));
   openModal(isEdit ? `Edit Akun: ${existing.nama}` : 'Tambah Akun Pengguna', `
     <form id="form-akun-item" class="form-grid" data-akun-id="${existing ? existing.id : ''}" novalidate>
       <div class="form-error" data-form-error hidden></div>
@@ -4367,7 +4372,10 @@ function showAkunModal(akunId = null) {
       </div>
       <div class="field">
         <label for="ak-jabatan">Jabatan / Bagian</label>
-        <input id="ak-jabatan" class="input" value="${escapeHtml(existing?.jabatan || '')}" placeholder="Kasir / Dapur / Pemilik Usaha" />
+        <select id="ak-jabatan" class="select">
+          <option value="Pemilik Usaha" ${selectedJabatan === 'Pemilik Usaha' ? 'selected' : ''}>Pemilik Usaha</option>
+          <option value="Karyawan" ${selectedJabatan === 'Karyawan' ? 'selected' : ''}>Karyawan</option>
+        </select>
       </div>
       <div class="field">
         <label for="ak-password">${isEdit ? 'Kata Sandi Baru (kosongkan jika tidak diubah)' : 'Kata Sandi'}</label>
@@ -4502,15 +4510,17 @@ function renderPengaturan() {
         </form>
       </section>
 
-      <section class="card">
-        <div class="card-header">
-          <h2 class="card-title"><span class="title-icon">${svgIcon('shield', 17)}</span>Ringkasan Hak Akses Sesi Ini</h2>
-        </div>
-        <div class="login-perm-box">
-          <strong>Peran Aktif: ${escapeHtml(getRoleLabel(session.role))}</strong>
-          <span>${escapeHtml(getRolePermissionSummary(session.role))}</span>
-        </div>
-      </section>
+      ${isPemilik ? `
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title"><span class="title-icon">${svgIcon('shield', 17)}</span>Ringkasan Hak Akses Sesi Ini</h2>
+          </div>
+          <div class="login-perm-box">
+            <strong>Peran Aktif: ${escapeHtml(getRoleLabel(session.role))}</strong>
+            <span>${escapeHtml(getRolePermissionSummary(session.role))}</span>
+          </div>
+        </section>
+      ` : ''}
     ` : ''}
 
     ${activeTab === 'profil' ? (isPemilik ? `
